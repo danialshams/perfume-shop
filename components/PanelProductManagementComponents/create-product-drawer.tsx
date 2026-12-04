@@ -4,8 +4,9 @@ import { createProduct, uploadProductImage } from "@/lib/api";
 import { getScentFamilies } from "@/lib/product";
 import type { ScentFamily } from "@/lib/product";
 import { toSlug } from "@/lib/utils";
-import { App, Button, Drawer, Form, Radio } from "antd";
-import { useEffect, useState } from "react";
+import { App, Drawer, Form, Radio } from "antd";
+import { useEffect, useRef, useState } from "react";
+import {ProductFieldsGroup,ProductFormFooter,showProductValidationError} from "./product-form-ui";
 import ProductBasicInfoFields from "./ProductBasicInfoFields";
 import ProductImagesList from "./ProductImagesList";
 import ProductVariantsList from "./ProductVariantsList";
@@ -28,7 +29,8 @@ export default function CreateProductDrawer({
     categories,
 }: Props) {
     const [form] = Form.useForm();
-    const {message}=App.useApp();
+    const {message,modal}=App.useApp();
+    const initialSnapshot=useRef<string|null>(null);
     const [mediaUploads,setMediaUploads]=useState(0);
     const markMediaUpload=(busy:boolean)=>setMediaUploads(value=>Math.max(0,value+(busy?1:-1)));
 
@@ -64,6 +66,7 @@ export default function CreateProductDrawer({
 
     useEffect(() => {
         if (!open) {
+            initialSnapshot.current=null;
             form.resetFields();
             setSelectedType("SINGLE");
             setUploadingMap({});
@@ -228,9 +231,19 @@ export default function CreateProductDrawer({
         form.setFieldsValue({type,variants:buildInitialVariants(type)});
     };
 
+    const uploadInProgress=mediaUploads>0||Object.values(uploadingMap).some(Boolean);
+    const requestClose=()=>{
+        if(submitting||uploadInProgress)return;
+        const dirty=initialSnapshot.current===null?form.isFieldsTouched():initialSnapshot.current!==JSON.stringify(form.getFieldsValue(true));
+        if(!dirty){onClose();return;}
+        modal.confirm({title:"تغییرات ذخیره نشده",content:"با خروج، اطلاعات واردشده برای این محصول ذخیره نمی‌شود.",okText:"خروج بدون ذخیره",cancelText:"ادامه ویرایش",okButtonProps:{danger:true},onOk:onClose});
+    };
     const handleSubmit = async () => {
-                if(mediaUploads>0){message.warning("ابتدا منتظر پایان آپلود تصاویر و وویس بمانید.");return;}
-        const values=await form.validateFields().catch(()=>null);
+        if(uploadInProgress){message.warning("ابتدا منتظر پایان آپلود فایل‌ها بمانید.");return;}
+        const values=await form.validateFields().catch(error=>{
+            showProductValidationError(error,path=>form.scrollToField(path,{focus:true}));
+            return null;
+        });
         if(!values)return;
 
         setSubmitting(true);
@@ -311,13 +324,17 @@ export default function CreateProductDrawer({
 
     return (
         <Drawer
-            rootClassName="fst-product-drawer"
+            rootClassName="fst-product-drawer fst-catalog-drawer"
             open={open}
-            onClose={onClose}
+            onClose={requestClose}
+            afterOpenChange={visible=>{
+                if(visible&&initialSnapshot.current===null&&!form.isFieldsTouched())initialSnapshot.current=JSON.stringify(form.getFieldsValue(true));
+            }}
+            footer={<ProductFormFooter busy={submitting} blocked={uploadInProgress} ready={productReady} saveLabel="ثبت محصول" onSave={handleSubmit} onClose={requestClose}/>}
             title="ایجاد محصول"
-            width="min(100vw, 1000px)"
-            destroyOnClose
-            maskClosable={mediaUploads===0}
+            size="min(100vw, 820px)"
+            destroyOnHidden
+            mask={{closable:!uploadInProgress&&!submitting}}
             placement="left"
         >
             <Form form={form} layout="vertical" className="fst-product-form"
@@ -347,15 +364,7 @@ export default function CreateProductDrawer({
                         </div>
                     ) : null}
 
-                    <section className="fst-product-section" aria-label="عکس و صدای محصول">
-                        <div className="fst-product-section-title"><span className="fst-product-step">۲</span><div><h3>عکس و معرفی صوتی</h3><p>عکس اصلی و در صورت نیاز فایل صوتی را اضافه کنید.</p></div></div>
-                        <ProductImagesList form={form} validateBeforeUpload={validateBeforeUpload} onUploadingChange={markMediaUpload}/>
-                        <div className="my-5 border-t border-[#e8e1d9]"/>
-                        <VoiceUploader form={form} validateBeforeUpload={validateVoiceBeforeUpload} onUploadingChange={markMediaUpload}/>
-                        {mediaUploads>0?<p role="status" className="mt-4 text-xs text-amber-800">آپلود فایل در جریان است؛ تا پایان آن محصول را ثبت نکنید.</p>:null}
-                    </section>
-
-                    <section className="fst-product-section" aria-label="قیمت و موجودی"><div className="fst-product-section-title"><span className="fst-product-step">۳</span><div><h3>قیمت و موجودی</h3><p>{selectedType==="SINGLE"?"قیمت، حجم و تعداد موجود را وارد کنید.":"برای هر حجم قیمت و موجودی جداگانه تعیین کنید."}</p></div></div>
+                    <ProductFieldsGroup title="قیمت و موجودی" hint="حجم، قیمت و تعداد قابل فروش" initialOpen>
                     <ProductVariantsList
                         form={form}
                         productType={selectedType}
@@ -363,21 +372,18 @@ export default function CreateProductDrawer({
                         setImageUploading={setImageUploading}
                         uploadProductImage={uploadProductImage}
                         validateBeforeUpload={validateBeforeUpload}
-                    /></section>
+                    />
+                    </ProductFieldsGroup>
+
+                    <ProductFieldsGroup title="تصاویر محصول" hint="حداقل یک عکس اصلی برای ثبت لازم است" initialOpen>
+                        <ProductImagesList form={form} validateBeforeUpload={validateBeforeUpload} onUploadingChange={markMediaUpload}/>
+                    </ProductFieldsGroup>
+                    <ProductFieldsGroup title="معرفی صوتی" hint="افزودن فایل صوتی اختیاری است">
+                        <VoiceUploader form={form} validateBeforeUpload={validateVoiceBeforeUpload} onUploadingChange={markMediaUpload}/>
+                    </ProductFieldsGroup>
+                    {uploadInProgress&&<p role="status" className="mt-4 text-xs text-amber-800">آپلود فایل در جریان است.</p>}
 
                     {!productReady&&<p role="status" className="fst-product-hint">برای ثبت، نام، گروه بویایی، قیمت و موجودی را کامل کنید و برای هر محصول یا مدل یک تصویر اصلی تعیین کنید.</p>}
-                    <div className="fst-product-actions">
-                        <Button onClick={onClose} disabled={mediaUploads>0}>انصراف</Button>
-
-                        <Button
-                            type="primary"
-                            loading={submitting}
-                            disabled={mediaUploads>0||submitting||!productReady}
-                            onClick={handleSubmit}
-                        >
-                            ثبت محصول
-                        </Button>
-                    </div>
                 </Form>
         </Drawer>
     );

@@ -258,15 +258,12 @@ export default function ProductsManagement() {
     );
 
     return (
-        <div className="space-y-5">
+        <div className="fst-catalog-products space-y-4">
             <AdminPageHeader
                 title="مدیریت محصولات"
                 subtitle="افزودن عطر، تعیین قیمت و موجودی و مدیریت تصاویر."
                 actions={
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button size="large" icon={<FileUp size={16}/>} onClick={()=>setBulkOpen(true)}>
-                            ورود گروهی محصولات
-                        </Button>
+                    <div className="fst-catalog-product-head-actions flex flex-wrap items-center justify-end gap-2">
                         <Button
                             type="primary"
                             size="large"
@@ -274,6 +271,9 @@ export default function ProductsManagement() {
                             onClick={() => setCreateOpen(true)}
                         >
                             افزودن محصول
+                        </Button>
+                        <Button size="large" icon={<FileUp size={16}/>} aria-label="ورود گروهی محصولات" onClick={()=>setBulkOpen(true)}>
+                            <span className="fst-catalog-bulk-label">ورود گروهی محصولات</span>
                         </Button>
                     </div>
                 }
@@ -324,6 +324,8 @@ export default function ProductsManagement() {
                                         product={product}
                                         onView={() => openDetailsModal(product)}
                                         onEdit={() => openEditDrawer(product)}
+                                        onDelete={() => handleDelete(product)}
+                                        onRestore={() => handleRestore(product)}
                                     />
                                 ))}
                                 <div className="flex items-center justify-between gap-2 p-3 border border-[#e7e2da] rounded-lg bg-[#fffefa]">

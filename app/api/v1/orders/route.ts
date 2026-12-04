@@ -17,8 +17,11 @@ export async function GET(request:NextRequest){
   return errorResponse("وضعیت سفارش نامعتبر است.",422);
  if(payment_status&&!["UNPAID","PAID","FAILED","REFUNDED"].includes(payment_status))
   return errorResponse("وضعیت پرداخت نامعتبر است.",422);
+ const shipping=searchParams.get("shipping_status");
+ if(shipping&&shipping!=="SHIPPED"&&shipping!=="NOT_SHIPPED")
+  return errorResponse("وضعیت ارسال نامعتبر است.",422);
  try{
-  const result=await orderService.getAll({page,limit,search,status,payment_status});
+  const result=await orderService.getAll({page,limit,search,status,payment_status,shipping_status:shipping==="SHIPPED"||shipping==="NOT_SHIPPED"?shipping:undefined});
   return successResponse(result,"Orders fetched successfully");
  }catch(error){
   console.error("[ORDERS_GET_ALL_ERROR]",error instanceof Error?error.name:"Unknown");

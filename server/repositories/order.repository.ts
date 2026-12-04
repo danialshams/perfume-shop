@@ -1,4 +1,5 @@
-﻿import { db } from "@/lib/db";
+﻿import { buildAdminOrderWhere, adminOrderPaymentJoin, type AdminOrderFilter } from "./admin-order-query";
+import { db } from "@/lib/db";
 import { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 
 export interface OrderEntity extends RowDataPacket {
@@ -69,6 +70,7 @@ export interface AdminOrderListRow extends RowDataPacket {
   created_at: Date;
   updated_at: Date;
   items_count: number;
+  first_product_name: string | null;
   payment_provider: string | null;
   payment_ref_id: string | null;
   payment_authority: string | null;
@@ -131,38 +133,10 @@ export const orderRepository = {
     return rows;
   },
 
-  async findAdminList(params: {
-    page: number;
-    limit: number;
-    search?: string;
-    status?: string;
-    payment_status?: string;
-  }) {
-    const { page, limit, search, status, payment_status } = params;
+  async findAdminList(params: { page: number; limit: number } & AdminOrderFilter) {
+    const { page, limit } = params;
     const offset = (page - 1) * limit;
-
-    const where: string[] = [];
-    const values: Array<string | number> = [];
-
-    if (search?.trim()) {
-      where.push(
-        `(o.id LIKE ? OR o.order_number LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR o.customer_email LIKE ?)`,
-      );
-      const s = `%${search.trim()}%`;
-      values.push(s, s, s, s, s);
-    }
-
-    if (status?.trim()) {
-      where.push(`o.status = ?`);
-      values.push(status.trim());
-    }
-
-    if (payment_status?.trim()) {
-      where.push(`o.payment_status = ?`);
-      values.push(payment_status.trim());
-    }
-
-    const whereClause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const { whereClause, values } = buildAdminOrderWhere(params);
     const [rows] = await db.execute<AdminOrderListRow[]>(
       `
       SELECT
@@ -182,7 +156,8 @@ export const orderRepository = {
         o.payment_intent_id,
         o.created_at,
         o.updated_at,
-        COUNT(oi.id) AS items_count,
+        (SELECT COUNT(*) FROM order_items counted WHERE counted.order_id = o.id) AS items_count,
+        (SELECT item.product_name FROM order_items item WHERE item.order_id = o.id ORDER BY item.id LIMIT 1) AS first_product_name,
         p.provider AS payment_provider,
         p.ref_id AS payment_ref_id,
         p.authority AS payment_authority,
@@ -190,33 +165,9 @@ export const orderRepository = {
         p.status AS payment_record_status,
         p.paid_at AS payment_paid_at
       FROM orders o
-      LEFT JOIN order_items oi ON oi.order_id = o.id
-      LEFT JOIN payments p ON p.order_id = o.id
+      ${adminOrderPaymentJoin}
       ${whereClause}
-      GROUP BY
-        o.id,
-        o.order_number,
-        o.customer_id,
-        o.customer_name,
-        o.customer_phone,
-        o.customer_landline,
-        o.customer_email,
-        o.shipping_city,
-        o.shipping_province,
-        o.total_amount,
-        o.status,
-        o.payment_status,
-        o.payment_method,
-        o.payment_intent_id,
-        o.created_at,
-        o.updated_at,
-        p.provider,
-        p.ref_id,
-        p.authority,
-        p.transaction_id,
-        p.status,
-        p.paid_at
-      ORDER BY o.created_at DESC
+      ORDER BY o.created_at DESC, o.id DESC
       LIMIT ? OFFSET ?
       `,
       [...values, limit, offset],
@@ -287,7 +238,7 @@ export const orderRepository = {
         p.payload AS payment_payload,
         p.raw_response AS payment_raw_response
       FROM orders o
-      LEFT JOIN payments p ON p.order_id = o.id
+      ${adminOrderPaymentJoin}
       WHERE o.id = ?
       LIMIT 1
       `,

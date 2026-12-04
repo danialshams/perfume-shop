@@ -24,7 +24,8 @@ import {
 } from "antd";
 
 import { Music4, Trash2, UploadCloud } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {ProductFieldsGroup,ProductFormFooter,showProductValidationError} from "./product-form-ui";
 
 import { ProductItem, ScentFamily } from "@/lib/product";
 import { getProductById, getScentFamilies, updateProduct } from "./product-api";
@@ -152,7 +153,8 @@ export default function EditProductDrawer({
     onClose,
     onSuccess,
 }: Props) {
-    const { message } = App.useApp();
+    const { message,modal } = App.useApp();
+    const initialSnapshot=useRef<string|null>(null);
     const [form] = Form.useForm<EditProductFormValues>();
 
     const [loading, setLoading] = useState(false);
@@ -499,6 +501,7 @@ export default function EditProductDrawer({
 
 
 
+                initialSnapshot.current=JSON.stringify(form.getFieldsValue(true));
                 setSelectedType(resolvedType);
                 setSelectedParentCategory(resolvedParentCategoryId);
             } catch (error) {
@@ -853,7 +856,8 @@ export default function EditProductDrawer({
         );
     };
 
-    const handleClose = () => {
+    const closeWithoutGuard = () => {
+        initialSnapshot.current=null;
         form.resetFields();
         setProduct(null);
         setSelectedParentCategory(null);
@@ -864,6 +868,14 @@ export default function EditProductDrawer({
         onClose();
     };
 
+
+    const uploadInProgress=uploading||voiceUploading||Object.values(variantUploading).some(Boolean);
+    const requestClose=()=>{
+        if(submitting||uploadInProgress)return;
+        const dirty=initialSnapshot.current!==null&&initialSnapshot.current!==JSON.stringify(form.getFieldsValue(true));
+        if(!dirty){closeWithoutGuard();return;}
+        modal.confirm({title:"تغییرات ذخیره نشده",content:"با خروج، تغییرات این محصول ذخیره نمی‌شود.",okText:"خروج بدون ذخیره",cancelText:"ادامه ویرایش",okButtonProps:{danger:true},onOk:closeWithoutGuard});
+    };
 
     const handleSubmit = async () => {
         try {
@@ -955,9 +967,10 @@ export default function EditProductDrawer({
             await updateProduct(product.id, payload);
 
             message.success("محصول با موفقیت بروزرسانی شد");
-            handleClose();
+            closeWithoutGuard();
             onSuccess?.();
         } catch (error) {
+            if(showProductValidationError(error,path=>form.scrollToField(path,{focus:true})))return;
             console.error("handleSubmit error:", error);
             message.error(error instanceof Error?error.message:"خطا در بروزرسانی محصول");
         } finally {
@@ -978,25 +991,15 @@ export default function EditProductDrawer({
 
     return (
         <Drawer
-            rootClassName="fst-product-drawer"
+            rootClassName="fst-product-drawer fst-catalog-drawer"
             title={title}
             open={open}
-            onClose={handleClose}
-            width="min(100vw, 820px)"
-            destroyOnClose
-            extra={
-                <Space>
-                    <Button onClick={handleClose}>انصراف</Button>
-                    <Button
-                        type="primary"
-                        loading={submitting}
-                        disabled={loading||metaLoading||uploading||voiceUploading||Object.values(variantUploading).some(Boolean)||!readyToSave}
-                        onClick={handleSubmit}
-                    >
-                        ذخیره تغییرات
-                    </Button>
-                </Space>
-            }
+            onClose={requestClose}
+            size="min(100vw, 820px)"
+            placement="left"
+            destroyOnHidden
+            mask={{closable:!uploadInProgress&&!submitting}}
+            footer={<ProductFormFooter busy={submitting} blocked={uploadInProgress} ready={!loading&&!metaLoading&&readyToSave} saveLabel="ذخیره تغییرات" onSave={handleSubmit} onClose={requestClose}/>}
         >
             <Form
                 className="fst-product-form"
@@ -1018,6 +1021,7 @@ export default function EditProductDrawer({
 
 
             >
+                <ProductFieldsGroup title="اطلاعات محصول" hint="نام، دسته و گروه بویایی" initialOpen>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <Form.Item
                         label="نام محصول"
@@ -1104,7 +1108,7 @@ export default function EditProductDrawer({
                 <Form.Item label="توضیحات کامل" name="description">
                     <Input.TextArea rows={5} placeholder="توضیحات کامل محصول" />
                 </Form.Item>
-                <Divider titlePlacement="right">گروه بویایی</Divider>
+                <h3 className="mb-3 text-sm font-semibold">گروه بویایی</h3>
 
                 <Card className="rounded-lg border border-[#dfe7de] bg-[#f8faf7]/70">
                     <Form.Item
@@ -1150,7 +1154,8 @@ export default function EditProductDrawer({
                 </Card>
 
 
-                <Divider titlePlacement="right">فایل صوتی محصول</Divider>
+                </ProductFieldsGroup>
+                <ProductFieldsGroup title="معرفی صوتی" hint="پخش، ضبط یا تغییر فایل اختیاری">
 
                 <div className="mb-6 rounded-lg border border-[#dfe7de] bg-[#f8faf7]/70 p-4">
                     {voiceFileValue ? (
@@ -1408,7 +1413,8 @@ export default function EditProductDrawer({
                     </Form.Item>
                 </div>
 
-                <Divider titlePlacement="right">مدل / حجم‌ها</Divider>
+                </ProductFieldsGroup>
+                <ProductFieldsGroup title="قیمت و موجودی" hint="مدل‌ها، حجم و قیمت" initialOpen>
 
                 <Form.List name="variants">
                     {(fields, { add, remove }) => (
@@ -1598,7 +1604,8 @@ export default function EditProductDrawer({
                     )}
                 </Form.List>
 
-                <Divider titlePlacement="right">تصاویر محصول</Divider>
+                </ProductFieldsGroup>
+                <ProductFieldsGroup title="تصاویر محصول" hint="تصویر اصلی و گالری" initialOpen>
 
                 <Form.Item name="images" initialValue={[]}>
                     <Space direction="vertical" className="w-full" size="middle">
@@ -1672,6 +1679,7 @@ export default function EditProductDrawer({
                         </Form.Item>
                     </Space>
                 </Form.Item>
+                </ProductFieldsGroup>
             </Form>
         </Drawer>
     );

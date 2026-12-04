@@ -2,8 +2,8 @@
 import {useEffect,useRef,useState} from "react";
 import {Monitor,Smartphone,RefreshCw,ExternalLink} from "lucide-react";
 /** An actual same-origin storefront in a scaled device-sized iframe, not an inaccurate mock. */
-export default function LiveHomePreview({unsaved}:{unsaved:boolean}){
- const [viewport,setViewport]=useState<"mobile"|"desktop">("desktop");
+export default function LiveHomePreview({unsaved,initialViewport="desktop"}:{unsaved:boolean;initialViewport?:"mobile"|"desktop"}){
+ const [viewport,setViewport]=useState<"mobile"|"desktop">(initialViewport);
  const [available,setAvailable]=useState(0);
  const [revision,setRevision]=useState(0);
  const root=useRef<HTMLDivElement>(null);

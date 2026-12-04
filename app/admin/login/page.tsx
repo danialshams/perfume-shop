@@ -37,21 +37,21 @@ function LoginContent(){
   }catch(e){setError(e instanceof Error?e.message:"ارتباط با سرور ممکن نیست.")}
   finally{setBusy(false)}
  }
- const field="block h-[48px] w-full rounded-lg border border-[#dfe7df] bg-white px-4 text-[15px] text-[#253b2d] outline-none transition-colors focus:border-[#8eae94] focus:ring-2 focus:ring-[#8eae94]/10 placeholder:text-[#b8b0a7]";
+ const field="block h-[48px] w-full rounded-lg border border-[#dfe7df] bg-white px-4 text-base text-[#253b2d] outline-none transition-colors focus:border-[#8eae94] focus:ring-2 focus:ring-[#8eae94]/10 placeholder:text-[#b8b0a7]";
  return <main dir="rtl" className="min-h-[100dvh] flex flex-col bg-[#f6f5f1] text-[#253b2d] font-[Vazirmatn]">
-  <header className="flex items-center justify-between gap-3 px-5 md:px-10 h-[76px] border-b border-[#e3e9e2] bg-white">
+  <header className="flex items-center justify-between gap-3 px-4 md:px-10 min-h-14 sm:min-h-[68px] border-b border-[#e3e9e2] bg-white">
    <Link href="/" className="font-serif text-[24px] md:text-[28px] tracking-[.20em] leading-none" aria-label="صفحه اصلی FERTINI">FERTINI</Link>
    <Link href="/" className="flex items-center gap-2 text-[12px] text-[#617568]">مشاهده فروشگاه <ArrowUpLeft size={16}/></Link>
   </header>
-  <div className="flex-1 grid place-items-center px-4 py-10 sm:py-16">
-   <section className="w-full max-w-[420px]">
-    <div className="mb-8 text-center">
+  <div className="flex-1 grid place-items-start sm:place-items-center px-4 py-7 sm:py-12">
+   <section className="mx-auto w-full max-w-[420px]">
+    <div className="mb-5 text-center">
      <span className="text-[10px] font-serif tracking-[.23em] text-[#718e79]" dir="ltr">THE FRAGRANCE HOUSE</span>
-     <div className="mx-auto my-5 w-11 h-11 rounded-lg grid place-items-center border border-[#dbe8dc] bg-[#ecf3e9]"><LockKeyhole size={18} strokeWidth={1.4}/></div>
-     <h1 className="text-[27px] font-semibold tracking-tight">ورود به استودیوی مدیریت</h1>
+     <div className="mx-auto my-3 w-11 h-11 rounded-lg grid place-items-center border border-[#dbe8dc] bg-[#ecf3e9]"><LockKeyhole size={18} strokeWidth={1.4}/></div>
+     <h1 className="text-[23px] sm:text-[27px] font-semibold tracking-tight">ورود به استودیوی مدیریت</h1>
      <p className="mt-2 text-[12px] leading-7 text-[#819083]">حساب مدیر فروشگاه FERTINI</p>
     </div>
-    <form onSubmit={e=>void submit(e)} className="rounded-lg border border-[#e2e9e1] bg-white px-5 py-7 sm:p-8 shadow-none space-y-5">
+    <form aria-busy={busy} onSubmit={e=>void submit(e)} className="rounded-lg border border-[#e2e9e1] bg-white px-4 py-5 sm:p-7 shadow-none space-y-4">
      <label htmlFor="fertini-admin-email" className="grid gap-[6px] text-[12px] text-[#475d4d]">ایمیل مدیر
       <input id="fertini-admin-email" name="email" type="email" className={field} dir="ltr" inputMode="email"
        value={email} onChange={e=>setEmail(e.target.value)} placeholder="admin@example.com"
@@ -73,7 +73,7 @@ function LoginContent(){
      </button>
      <p className="text-center text-[11px] text-[#879589]">ورود فقط برای حساب‌های دارای دسترسی مدیر مجاز است.</p>
     </form>
-    <p className="mt-7 text-center text-[10px] font-serif tracking-[.16em] text-[#94a498]" dir="ltr">FERTINI / STUDIO</p>
+    <p className="mt-4 text-center text-[10px] font-serif tracking-[.16em] text-[#687d6d]" dir="ltr">FERTINI / STUDIO</p>
    </section>
   </div>
  </main>;

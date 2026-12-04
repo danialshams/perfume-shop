@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Save, RefreshCw, ArrowUp, ArrowDown, Package,
-  UploadCloud, Plus, Trash2, ExternalLink,
+  UploadCloud, Plus, Trash2, ExternalLink, ChevronDown,
 } from "lucide-react";
 import type { FertiniSiteContent, HomepageSection } from "@/lib/fertini-site-content";
 import { DEFAULT_SITE_CONTENT } from "@/lib/fertini-site-content";
@@ -11,6 +11,18 @@ import type { HomeProduct } from "@/lib/fertini-home-products";
 import { DEMO_HOME_PRODUCTS } from "@/lib/fertini-home-products";
 import { uploadAdminFile } from "@/lib/admin-upload-client";
 import LiveHomePreview from "@/components/admin/LiveHomePreview";
+import { patchEditorHero, serializeEditorHeroes, type EditorHeroSlide, type HeroSlide } from "./hero-editor-state";
+import "./content-workbench.css";
+
+type EditorContent=Omit<FertiniSiteContent,"heroSlides"> & {heroSlides:EditorHeroSlide[]};
+const initialContent:EditorContent={...DEFAULT_SITE_CONTENT,heroSlides:DEFAULT_SITE_CONTENT.heroSlides.map((slide,index)=>({...slide,editorKey:index}))};
+const wireContent=(value:EditorContent):FertiniSiteContent=>({...value,heroSlides:serializeEditorHeroes(value.heroSlides)});
+function Section({id,title,children}:{id:string;title:string;children:ReactNode}){
+ return <details className="fst-card fst-content-section" id={id} name="fertini-home-editor">
+  <summary>{title}<ChevronDown size={18} aria-hidden="true"/></summary>
+  <div className="fst-content-section__body">{children}</div>
+ </details>;
+}
 
 type Asset = { url: string; label: string };
 type CatalogKey = "bestsellerIds" | "latestIds";
@@ -20,7 +32,7 @@ const sectionTitles: Record<HomepageSection, string> = {
 
 
 export default function AdminContentPage() {
-  const [content, setContent] = useState<FertiniSiteContent>(DEFAULT_SITE_CONTENT);
+  const [content, setContent] = useState<EditorContent>(initialContent);
   const [products, setProducts] = useState<HomeProduct[]>([]);
   const [assets, setAssets] = useState<Asset[]>([
     ...DEFAULT_SITE_CONTENT.heroSlides.map((x, i) => ({ url: x.photo, label: "هیرو " + (i + 1) })),
@@ -29,20 +41,44 @@ export default function AdminContentPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<number | null>(null);
+  const [previewOpen,setPreviewOpen]=useState(false);
+  const heroKey=useRef(DEFAULT_SITE_CONTENT.heroSlides.length);
+  const uploadPending=useRef(false);
+  const requestPending=useRef(false);
+  function keyed(value:FertiniSiteContent):EditorContent{
+    return {...value,heroSlides:value.heroSlides.map(slide=>({...slide,editorKey:heroKey.current++}))};
+  }
   const [connected, setConnected] = useState(false);
   const [snapshot, setSnapshot] = useState(JSON.stringify(DEFAULT_SITE_CONTENT));
-  const changed = JSON.stringify(content) !== snapshot;
+  const changed = JSON.stringify(wireContent(content)) !== snapshot;
   const byId = new Map(products.map(p => [p.id, p]));
   const assetOptions = (current: string) =>
     [...new Map([...assets, { url: current, label: "تصویر فعلی" }].map(x => [x.url, x])).values()];
 
-  function edit<K extends keyof FertiniSiteContent>(key: K, value: FertiniSiteContent[K]) {
+  function edit<K extends keyof EditorContent>(key: K, value: EditorContent[K]) {
     setContent(previous => ({ ...previous, [key]: value }));
     setSuccess("");
   }
-  function setHero(index: number, patch: Partial<FertiniSiteContent["heroSlides"][number]>) {
-    edit("heroSlides", content.heroSlides.map((s, i) => i === index ? { ...s, ...patch } : s));
+  function setHero(key:number,patch:Partial<HeroSlide>){
+    setContent(previous=>({...previous,heroSlides:patchEditorHero(previous.heroSlides,key,patch)}));
+    setSuccess("");
+  }
+  function moveHero(key:number,delta:number){
+    setContent(previous=>{
+      const index=previous.heroSlides.findIndex(slide=>slide.editorKey===key);
+      return index<0?previous:{...previous,heroSlides:move(previous.heroSlides,index,delta)};
+    });
+    setSuccess("");
+  }
+  function removeHero(key:number){
+    setContent(previous=>previous.heroSlides.length<=2?previous:{...previous,heroSlides:previous.heroSlides.filter(slide=>slide.editorKey!==key)});
+    setSuccess("");
+  }
+  function addHero(){
+    const editorKey=heroKey.current++;
+    setContent(previous=>previous.heroSlides.length>=5?previous:{...previous,heroSlides:[...previous.heroSlides,{...previous.heroSlides.at(-1)!,editorKey}]});
+    setSuccess("");
   }
   function move<T>(arr: T[], index: number, delta: number): T[] {
     const next = [...arr], other = index + delta;
@@ -51,63 +87,68 @@ export default function AdminContentPage() {
     return next;
   }
   async function load() {
+    if(requestPending.current||uploadPending.current)return;
+    requestPending.current=true;
     setBusy(true); setError(""); setSuccess("");
     try {
       const response = await fetch("/api/v1/admin/content", { cache: "no-store", credentials: "same-origin" });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw Error(result?.error || "دسترسی به دیتابیس محتوای سایت وجود ندارد.");
       if (!result?.content || !Array.isArray(result?.products)) throw Error("ساختار پاسخ دیتابیس نامعتبر است.");
-      setContent(result.content);
-      setSnapshot(JSON.stringify(result.content));
+      const loaded=keyed(result.content);
+      setContent(loaded);
+      setSnapshot(JSON.stringify(wireContent(loaded)));
       setProducts(result.products);
       setConnected(true);
     } catch (e) {
       setConnected(false);
       setProducts([]);
       setError(e instanceof Error ? e.message : "خطا در ارتباط با دیتابیس");
-    } finally { setBusy(false); }
+    } finally { requestPending.current=false;setBusy(false); }
   }
   useEffect(() => {
-    void load();
+    const init=window.setTimeout(()=>void load(),0);
     fetch("/api/v1/admin/media-assets", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => {
       if (Array.isArray(data?.items)) setAssets(previous => [
         ...new Map([...previous, ...data.items].map((x: Asset) => [x.url, x])).values(),
       ]);
     }).catch(() => {});
+    return ()=>window.clearTimeout(init);
     // Initial loading only: manual reload is available for subsequent edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function upload(file: File, target: "hero", index: number) {
-    setUploading(target + index); setError(""); setSuccess("");
+  async function upload(file: File, key:number) {
+    if(uploadPending.current||requestPending.current)return;
+    uploadPending.current=true;
+    setUploading(key);setError("");setSuccess("");
     try {
-      const saved = await uploadAdminFile(file, "image");
-      setAssets(previous => [{ url: saved.url, label: file.name }, ...previous]);
-      if (target === "hero") setContent(previous => ({
-        ...previous, heroSlides: previous.heroSlides.map((s, i) => i === index ? { ...s, photo: saved.url } : s),
-      }));
-
+      const saved=await uploadAdminFile(file,"image");
+      setAssets(previous=>[{url:saved.url,label:file.name},...previous]);
+      setHero(key,{photo:saved.url});
     } catch (e) {
-      setError(e instanceof Error ? e.message : "آپلود فایل ناموفق بود.");
-    } finally { setUploading(null); }
+      setError(e instanceof Error?e.message:"آپلود فایل ناموفق بود.");
+    } finally { uploadPending.current=false; setUploading(null); }
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!connected || busy || !changed) return;
+    if (!connected || requestPending.current || uploadPending.current || !changed) return;
+    requestPending.current=true;
     setBusy(true); setError(""); setSuccess("");
     try {
       const response = await fetch("/api/v1/admin/content", {
         method: "PUT", cache: "no-store", credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(content),
+        body: JSON.stringify(wireContent(content)),
       });
       const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.saved) throw Error(result?.error || "ذخیره‌سازی ناموفق بود.");
-      setContent(result.content); setSnapshot(JSON.stringify(result.content));
+      if (!response.ok || !result?.saved || !result.content) throw Error(result?.error || "ذخیره‌سازی ناموفق بود.");
+      const saved=keyed(result.content);
+      setContent(saved);setSnapshot(JSON.stringify(wireContent(saved)));
       setSuccess("تغییرات صفحه اصلی ذخیره شدند و در فروشگاه قابل مشاهده‌اند.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "خطای ذخیره");
-    } finally { setBusy(false); }
+    } finally { requestPending.current=false;setBusy(false); }
   }
   function chooseProduct(key: CatalogKey, index: number, id: string) {
     if (content[key].some((existing, i) => existing === id && i !== index)) return;
@@ -155,15 +196,14 @@ export default function AdminContentPage() {
     </div>}
     <div className="fst-content-workbench">
      <div className="fst-content-editor">
-      <nav className="fst-editor-jump" aria-label="دسترسی سریع به بخش‌های صفحه اصلی">
-       {([
-         ["fst-editor-layout","ساختار صفحه"],["fst-editor-hero","هیرو"],["fst-editor-best","پرفروش‌ترین‌ها"],
-         ["fst-editor-latest","جدیدترین‌ها"],["fst-editor-families","رایحه‌ها"],["fst-editor-footer","فوتر"]
-       ] as const).map(([href,label])=><a href={"#"+href} key={href}>{label}</a>)}
-      </nav>
-    <form onSubmit={e => void save(e)} className="fst-content-form grid gap-4">
-      <section className="fst-card scroll-mt-24" id="fst-editor-layout">
-        <div className="fst-editor-heading"><span>00 / PAGE STRUCTURE</span><h2>ترتیب و نمایش بخش‌ها</h2></div>
+      <form onSubmit={e=>void save(e)} onInvalidCapture={event=>{
+        if(event.target instanceof HTMLElement){
+          const section=event.target.closest("details");
+          if(section) section.open=true;
+        }
+      }} className="fst-content-form">
+      <fieldset disabled={busy} className="fst-content-sections min-w-0">
+      <Section id="fst-editor-layout" title="ترتیب و نمایش بخش‌ها">
         <p className="fst-helper">هیرو همیشه اول است. کمپین، محصولات، گروه‌های بویایی و راهنمای ارسال را می‌توان مستقل از هم جابه‌جا یا پنهان کرد.</p>
         {content.sectionOrder.map((section, i) => <div className="fst-list-row" key={section}>
           <span className="fst-index">{String(i + 1).padStart(2, "0")}</span>
@@ -175,59 +215,55 @@ export default function AdminContentPage() {
           <button aria-label={"انتقال " + sectionTitles[section] + " به پایین"} type="button" disabled={i === content.sectionOrder.length - 1}
             onClick={() => edit("sectionOrder", move(content.sectionOrder, i, 1))}><ArrowDown size={17}/></button>
         </div>)}
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-campaign">
-       <div className="fst-editor-heading"><span>CAMPAIGNS / PROMOTION</span><h2>کمپین‌ها</h2></div>
+      </Section>
+      <Section id="fst-editor-campaign" title="کمپین‌ها">
        <p className="fst-helper">کمپین فعال مطابق بازه زمانی و ترتیب انتخاب‌شده پس از هیرو نمایش داده می‌شود. بنر، تاریخ و محصولات را در بخش اختصاصی مدیریت کن.</p>
        <Link href="/admin/campaigns" className="fst-btn">مدیریت کمپین‌ها <ExternalLink size={15}/></Link>
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-hero">
-        <div className="fst-editor-heading"><span>HERO / SLIDER</span><h2>اسلایدهای هیرو</h2></div>
+      </Section>
+      <Section id="fst-editor-hero" title="تصاویر بالای صفحه">
         <p className="fst-helper">بین دو تا پنج تصویر؛ ترتیب اسلایدها، متن جایگزین و فایل هر اسلاید مستقل است.</p>
         <div className="fst-hero-editors">
-          {content.heroSlides.map((slide, index) => <div className="fst-hero-editor" key={index}>
+          {content.heroSlides.map((slide, index) => <div className="fst-hero-editor" key={slide.editorKey}>
             <div className="fst-hero-image"><img src={slide.photo} alt={slide.alt}/></div>
             <div className="fst-hero-fields">
               <strong>اسلاید {index + 1}</strong>
               <label className="fst-field">انتخاب تصویر موجود
-                <select value={slide.photo} onChange={e => setHero(index, { photo: e.target.value })}>
+                <select value={slide.photo} onChange={e => setHero(slide.editorKey, { photo: e.target.value })}>
                   {assetOptions(slide.photo).map(x => <option value={x.url} key={x.url}>{x.label}</option>)}
                 </select>
               </label>
               <label className="fst-field">متن جایگزین تصویر
-                <input required maxLength={180} value={slide.alt} onChange={e => setHero(index, { alt: e.target.value })}/>
+                <input required maxLength={180} value={slide.alt} onChange={e => setHero(slide.editorKey, { alt: e.target.value })}/>
               </label>
               <div className="fst-editor-actions">
                 <label className="fst-btn cursor-pointer">آپلود تصویر <UploadCloud size={15}/>
                   <input className="sr-only" type="file" accept=".jpg,.jpeg,.png,.webp"
-                    disabled={uploading !== null} onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file, "hero", index); e.target.value = ""; }}/>
+                    disabled={uploading !== null} onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file,slide.editorKey); e.target.value = ""; }}/>
                 </label>
-                {uploading === "hero" + index && <small>در حال آپلود…</small>}
+                {uploading === slide.editorKey && <small>در حال آپلود…</small>}
                 <button className="fst-btn" type="button" disabled={index === 0}
-                  onClick={() => edit("heroSlides", move(content.heroSlides, index, -1))}>بالا <ArrowUp size={14}/></button>
+                  onClick={()=>moveHero(slide.editorKey,-1)}>بالا <ArrowUp size={14}/></button>
                 <button className="fst-btn" type="button" disabled={index === content.heroSlides.length - 1}
-                  onClick={() => edit("heroSlides", move(content.heroSlides, index, 1))}>پایین <ArrowDown size={14}/></button>
+                  onClick={()=>moveHero(slide.editorKey,1)}>پایین <ArrowDown size={14}/></button>
                 <button className="fst-btn" type="button" disabled={content.heroSlides.length <= 2}
-                  onClick={() => { edit("heroSlides", content.heroSlides.filter((_, i) => i !== index));  }}>حذف <Trash2 size={14}/></button>
+                  onClick={()=>removeHero(slide.editorKey)}>حذف <Trash2 size={14}/></button>
               </div>
             </div>
           </div>)}
         </div>
         <button className="fst-btn mt-4" type="button" disabled={content.heroSlides.length >= 5}
-          onClick={() => edit("heroSlides", [...content.heroSlides, { ...content.heroSlides[content.heroSlides.length - 1] }])}>
+          onClick={addHero}>
           اسلاید جدید <Plus size={16}/></button>
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-best">
-        <div className="fst-editor-heading"><span>01 / THE MOST LOVED</span><h2>پرفروش‌ترین‌ها</h2></div>
+      </Section>
+      <Section id="fst-editor-best" title="پرفروش‌ترین‌ها">
         <div className="fst-tools-grid mb-5">
           <label className="fst-field">عنوان<input required maxLength={70} value={content.bestsellerTitle}
             onChange={e => edit("bestsellerTitle", e.target.value)}/></label>
           <label className="fst-field">توضیح<textarea maxLength={260} value={content.bestsellerDescription}
             onChange={e => edit("bestsellerDescription", e.target.value)}/></label>
         </div>{productEditor("bestsellerIds")}
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-latest">
-        <div className="fst-editor-heading"><span>02 / JUST ARRIVED</span><h2>جدیدترین عطرها</h2></div>
+      </Section>
+      <Section id="fst-editor-latest" title="جدیدترین عطرها">
         <div className="fst-tools-grid mb-5">
           <label className="fst-field">عنوان<input required maxLength={70} value={content.latestTitle}
             onChange={e => edit("latestTitle", e.target.value)}/></label>
@@ -238,9 +274,8 @@ export default function AdminContentPage() {
           <input maxLength={45} required value={content.latestCtaLabel} onChange={e => edit("latestCtaLabel", e.target.value)}/>
         </label>
         {productEditor("latestIds")}
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-families">
-        <div className="fst-editor-heading"><span>03 / OLFACTIVE FAMILIES</span><h2>گروه‌های بویایی</h2></div>
+      </Section>
+      <Section id="fst-editor-families" title="گروه‌های بویایی">
         <div className="fst-tools-grid mb-5">
           <label className="fst-field">عنوان<input maxLength={70} required value={content.familyTitle}
             onChange={e => edit("familyTitle", e.target.value)}/></label>
@@ -250,14 +285,12 @@ export default function AdminContentPage() {
         <div className="fst-notice">کارت‌های گروه بویایی مستقیما از دیتابیس خوانده می‌شوند و تصویر هر گروه را از مدیریت گروه‌های بویایی می‌گیرند.
          <Link className="underline mx-1" href="/admin/scent-families">مدیریت عکس و گروه‌های بویایی</Link>
         </div>
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-shipping">
-       <div className="fst-editor-heading"><span>DELIVERY / METHODS</span><h2>راهنمای ارسال</h2></div>
+      </Section>
+      <Section id="fst-editor-shipping" title="راهنمای ارسال">
        <p className="fst-helper">بخش روش‌های ارسال نیز در ترتیب صفحه اصلی قابل جابه‌جایی و پنهان کردن است. متن، هزینه و زمان تحویل را در صفحه اختصاصی تنظیم کن.</p>
        <Link href="/admin/shipping" className="fst-btn">مدیریت روش‌های ارسال <ExternalLink size={15}/></Link>
-      </section>
-      <section className="fst-card scroll-mt-24" id="fst-editor-footer">
-        <div className="fst-editor-heading"><span>FOOTER / COPY</span><h2>متن‌های فوتر</h2></div>
+      </Section>
+      <Section id="fst-editor-footer" title="متن‌های فوتر">
         <div className="fst-tools-grid">
           <label className="fst-field">شعار کوتاه انگلیسی
             <input value={content.footerTagline} maxLength={130} onChange={e => edit("footerTagline", e.target.value)}/></label>
@@ -265,17 +298,18 @@ export default function AdminContentPage() {
             <input value={content.footerCaption} maxLength={130} onChange={e => edit("footerCaption", e.target.value)}/></label>
         </div>
         <p className="fst-helper">لینک‌های فوتر به صفحه‌های داخلی موجود متصل‌اند و آدرس آن‌ها دستی وارد نمی‌شود.</p>
-      </section>
+      </Section>
       <div className="fst-notice">
         مدیریت قیمت، حجم، موجودی، تصاویر محصول و وویس اختصاصی هر عطر در
         <Link className="underline mx-1" href="/admin/products">مدیریت محصولات <Package size={13} className="inline"/></Link>
         انجام می‌شود؛ اینجا فقط نحوه نمایش محصولات روی هوم‌پیج تنظیم می‌شود.
       </div>
+      </fieldset>
       <div className="fst-save-bar">
-        <span>{!connected ? "امکان ذخیره فعلا در دسترس نیست" : changed ? "تغییرات ذخیره‌نشده وجود دارد" : "همه تغییرات ذخیره شده‌اند"}</span>
+        <span>{!connected ? "امکان ذخیره فعلا در دسترس نیست" : uploading!==null ? "ابتدا منتظر پایان بارگذاری بمانید" : changed ? "تغییرات ذخیره‌نشده وجود دارد" : "همه تغییرات ذخیره شده‌اند"}</span>
         <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={() => void load()} className="fst-btn">بازخوانی <RefreshCw size={15}/></button>
-          <button type="submit" disabled={!connected || !changed || busy} className="fst-btn fst-btn-primary">
+          <button type="button" disabled={busy||uploading!==null} onClick={() => void load()} className="fst-btn">بازخوانی <RefreshCw size={15}/></button>
+          <button type="submit" disabled={!connected||!changed||busy||uploading!==null} className="fst-btn fst-btn-primary">
             {busy ? "در حال ذخیره…" : "ذخیره تغییرات"} <Save size={16}/>
           </button>
         </div>
@@ -283,7 +317,10 @@ export default function AdminContentPage() {
     </form>
      </div>
      <aside className="fst-content-preview" aria-label="پیش‌نمایش واقعی صفحه اصلی">
-      <LiveHomePreview unsaved={changed}/>
+      <details className="fst-card fst-content-preview-toggle" onToggle={event=>setPreviewOpen(event.currentTarget.open)}>
+       <summary>پیش‌نمایش فروشگاه <ChevronDown size={18} aria-hidden="true"/></summary>
+       {previewOpen&&<LiveHomePreview unsaved={changed} initialViewport="mobile"/>}
+      </details>
      </aside>
     </div>
   </div>;

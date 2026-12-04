@@ -1,7 +1,7 @@
 "use client";
-import {useEffect,useMemo,useState,type FormEvent} from "react";
+import {useEffect,useMemo,useRef,useState,type FormEvent} from "react";
 import Link from "next/link";
-import {Search,Save,Globe2,ShieldCheck,FileText,ImagePlus,CheckCircle2,AlertCircle,RefreshCw,ExternalLink} from "lucide-react";
+import {Search,Save,Globe2,ShieldCheck,FileText,ImagePlus,CheckCircle2,AlertCircle,RefreshCw,ExternalLink,ChevronDown} from "lucide-react";
 import {
   DEFAULT_SEO_CONFIG,seoAbsolute,seoPageConfig,seoTitle,
   type FertiniSeoConfig,type FertiniSeoPage,
@@ -38,7 +38,10 @@ export default function SeoStudio(){
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [uploading,setUploading]=useState(false);
- const changed=JSON.stringify(seo)!==snapshot;
+ const uploadPending=useRef(false);
+ const changing=useRef(false);
+ const pagePicker=useRef<HTMLDetailsElement>(null);
+ const changed=!!snapshot&&JSON.stringify(seo)!==snapshot;
  const activePage=seoPageConfig(seo,selected);
  const current=items.find(x=>x.path===selected);
  const siteTitle=seoTitle(seo,selected,current?.title||"FERTINI");
@@ -56,6 +59,8 @@ export default function SeoStudio(){
  const filtered=useMemo(()=>items.filter(item=>(item.title+" "+item.path).toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0,310),[items,search]);
 
  async function reload(){
+   if(changing.current||uploadPending.current)return;
+   changing.current=true;
    setLoading(true);setError("");setSuccess("");
    try{
      const response=await fetch("/api/v1/admin/seo",{credentials:"same-origin",cache:"no-store"});
@@ -65,28 +70,31 @@ export default function SeoStudio(){
      setSnapshot(JSON.stringify({...DEFAULT_SEO_CONFIG,...data.seo,pages:data.seo.pages||{}}));
      setItems(data.items||[]);
    }catch(e){setError(e instanceof Error?e.message:"خطا در دریافت تنظیمات");}
-   finally{setLoading(false)}
+   finally{changing.current=false;setLoading(false)}
  }
- useEffect(()=>{void reload()},[]);
+ useEffect(()=>{const timer=window.setTimeout(()=>void reload(),0);return()=>window.clearTimeout(timer)},[]);
  function update<K extends keyof FertiniSeoConfig>(key:K,value:FertiniSeoConfig[K]){
    setSeo(old=>({...old,[key]:value}));setSuccess("");
  }
- function updatePage<K extends keyof FertiniSeoPage>(key:K,value:FertiniSeoPage[K]){
-   setSeo(old=>({...old,pages:{...old.pages,[selected]:{...seoPageConfig(old,selected),[key]:value}}}));
+ function updatePage<K extends keyof FertiniSeoPage>(key:K,value:FertiniSeoPage[K],path=selected){
+   setSeo(old=>({...old,pages:{...old.pages,[path]:{...seoPageConfig(old,path),[key]:value}}}));
    setSuccess("");
  }
  async function upload(file:File,kind:"default"|"page"|"logo"){
+  if(uploadPending.current||changing.current)return;
+  uploadPending.current=true;
+  const targetPath=selected;
   setUploading(true);setError("");
   try{
     const result=await uploadAdminFile(file,"image");
     if(kind==="default")update("defaultImage",result.url);
     else if(kind==="logo")update("companyLogo",result.url);
-    else updatePage("imageUrl",result.url);
+    else updatePage("imageUrl",result.url,targetPath);
   }catch(e){setError(e instanceof Error?e.message:"آپلود تصویر انجام نشد")}
-  finally{setUploading(false)}
+  finally{uploadPending.current=false;setUploading(false)}
  }
  async function save(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();if(busy||!changed)return;setBusy(true);setError("");setSuccess("");
+  e.preventDefault();if(changing.current||uploadPending.current||!changed)return;changing.current=true;setBusy(true);setError("");setSuccess("");
   try{
    const response=await fetch("/api/v1/admin/seo",{method:"PUT",credentials:"same-origin",
       headers:{"Content-Type":"application/json"},body:JSON.stringify(seo)});
@@ -98,7 +106,7 @@ export default function SeoStudio(){
    setSeo(data.seo);setSnapshot(JSON.stringify(data.seo));
    setSuccess("تنظیمات SEO در PostgreSQL ذخیره شد و در متادیتای سایت اعمال می‌شود.");
   }catch(e){setError(e instanceof Error?e.message:"خطا در ذخیره")}
-  finally{setBusy(false)}
+  finally{changing.current=false;setBusy(false)}
  }
  const uploadField=(kind:"default"|"page"|"logo")=><label className="fst-seo-upload">
    <ImagePlus size={16}/>{uploading?"در حال آپلود…":"انتخاب تصویر از دستگاه"}
@@ -113,10 +121,10 @@ export default function SeoStudio(){
     <p>عنوان‌ها، توضیحات، نمایش در گوگل و تنظیمات فنی را از یکجا مدیریت کنید.</p></div>
    <Link className="fst-btn" href="/"><ExternalLink size={16}/> مشاهده فروشگاه</Link>
   </header>
-  <div className="fst-seo-guide">
-   <strong>از کجا شروع کنم؟</strong>
-   <p>ابتدا عنوان و توضیحات اصلی را بنویسید، سپس برای محصولات مهم توضیح مخصوص ثبت کنید. تنظیمات تخصصی برای مواقع ضروری هستند.</p>
-  </div>
+  <details className="fst-seo-details fst-seo-start-guide">
+   <summary>راهنمای شروع</summary>
+   <p className="fst-seo-note">ابتدا عنوان و توضیحات اصلی را بنویسید، سپس برای محصولات مهم توضیح مخصوص ثبت کنید.</p>
+  </details>
   <nav className="fst-seo-tabs" aria-label="بخش‌های سئو">
    {sections.map(([id,label])=><button type="button" key={id}
     aria-pressed={tab===id} className={tab===id?"active":""} onClick={()=>setTab(id)}>
@@ -126,15 +134,12 @@ export default function SeoStudio(){
   {error&&<p role="alert" className="fst-error">{error}</p>}
   {success&&<p role="status" className="fst-seo-success"><CheckCircle2 size={16}/>{success}</p>}
   <form onSubmit={save}>
+  <fieldset disabled={busy} className="min-w-0">
   {tab==="general"&&<div className="fst-seo-columns">
    <section className="fst-seo-panel">
     <h2>هویت فروشگاه در گوگل</h2>
-    <Field label="نام برند" value={seo.siteName} max={120} onChange={v=>update("siteName",v)} hint="نامی که مشتریان شما می‌شناسند."/>
     <Field label="عنوان صفحه اصلی" value={seo.homepageTitle} max={120} onChange={v=>update("homepageTitle",v)} hint="پیشنهاد: حدود ۵۰ تا ۶۰ نویسه."/>
     <Field label="توضیحات صفحه اصلی" value={seo.homepageDescription} max={550} multiline onChange={v=>update("homepageDescription",v)} hint="توضیح کوتاه و مشخص درباره عطرها و خدمات فرتینی."/>
-    <Field label="دامنه اصلی" value={seo.siteUrl} max={2000} onChange={v=>update("siteUrl",v)} placeholder="https://fertiniperfume.com" hint="دامنه واقعی با HTTPS؛ در کانونیکال و نقشه سایت استفاده می‌شود."/>
-    <Toggle title="اجازه نمایش سایت در گوگل" description="در حالت عادی برای فروشگاه فعال باشد؛ در دوره آماده‌سازی می‌توانید خاموش کنید."
-      checked={seo.indexSite} onChange={v=>update("indexSite",v)}/>
    </section>
    <section className="fst-seo-panel">
     <h2><Search size={18}/> پیش‌نمایش نتیجه جستجو</h2>
@@ -144,7 +149,8 @@ export default function SeoStudio(){
      <p>{seo.homepageDescription||"توضیح کوتاه فروشگاه در این بخش ظاهر می‌شود."}</p>
     </div>
     <p className="fst-seo-note">این پیش‌نمایش تقریبی است و گوگل ممکن است عنوان و توضیح را بازنویسی کند.</p>
-    <h3>تصویر پیش‌فرض شبکه‌های اجتماعی</h3>
+    <details className="fst-seo-details">
+    <summary>تصویر پیش‌فرض شبکه‌های اجتماعی</summary>
     <Field label="آدرس تصویر اشتراک‌گذاری" value={seo.defaultImage} max={500} onChange={v=>update("defaultImage",v)}/>
     {uploadField("default")}
     <Field label="متن جایگزین تصویر" value={seo.defaultImageAlt} max={250} onChange={v=>update("defaultImageAlt",v)}/>
@@ -152,20 +158,21 @@ export default function SeoStudio(){
      <img src={seo.defaultImage} alt={seo.defaultImageAlt||"پیش‌نمایش تصویر"}/>
      <div><b>{seo.homepageTitle}</b><p>{seo.homepageDescription}</p></div>
     </div>}
+    </details>
    </section>
   </div>}
   {tab==="pages"&&<div className="fst-seo-columns">
-   <section className="fst-seo-panel">
-    <h2>انتخاب صفحه یا محصول</h2>
-    <p className="fst-seo-note">نیازی به وارد کردن آدرس دستی نیست. فقط محصول یا صفحه را پیدا و انتخاب کنید.</p>
+   <details ref={pagePicker} className="fst-seo-panel fst-seo-page-picker">
+    <summary>انتخاب صفحه یا محصول <ChevronDown size={17} aria-hidden="true"/></summary>
+    <p className="fst-seo-note">محصول یا صفحه را با نام یا آدرس پیدا کنید.</p>
     <input className="fst-seo-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="جستجوی نام عطر یا صفحه…"/>
     <div className="fst-seo-list">
      {filtered.map(item=><button key={item.path} type="button" className={selected===item.path?"selected":""} aria-pressed={selected===item.path}
-      onClick={()=>{setSelected(item.path);setError("")}}><span>{item.title}</span><small dir="ltr">{item.path}</small>
+      onClick={()=>{setSelected(item.path);setError("");if(pagePicker.current)pagePicker.current.open=false;}}><span>{item.title}</span><small dir="ltr">{item.path}</small>
       {seo.pages[item.path]?.title&&<CheckCircle2 size={14}/>}</button>)}
      {!filtered.length&&<p>صفحه‌ای پیدا نشد.</p>}
     </div>
-   </section>
+   </details>
    <section className="fst-seo-panel">
     <h2>تنظیمات: {current?.title||selected}</h2>
     <Field label="عنوان اختصاصی" value={activePage.title} max={135} onChange={v=>updatePage("title",v)} placeholder={current?.title||""} hint="اگر خالی بماند، نام اصلی صفحه استفاده می‌شود."/>
@@ -178,15 +185,18 @@ export default function SeoStudio(){
       <Toggle title="جلوگیری از کش موتور جستجو (Noarchive)" description="اختیاری؛ برای صفحه‌های معمولی خاموش بماند."
         checked={activePage.noarchive} onChange={v=>updatePage("noarchive",v)}/>
     </details>
-    <Field label="تصویر Open Graph" value={activePage.imageUrl} max={500} onChange={v=>updatePage("imageUrl",v)} placeholder={current?.imageUrl||seo.defaultImage} hint="عکس نمایش‌داده‌شده هنگام اشتراک‌گذاری لینک."/>
-    {uploadField("page")}
-    <Field label="متن جایگزین تصویر (ALT)" value={activePage.imageAlt} max={250} onChange={v=>updatePage("imageAlt",v)}/>
     <h3>پیش‌نمایش گوگل</h3>
     <div className="fst-seo-google">
       <small dir="ltr">{url}</small>
       <strong>{siteTitle}</strong><p>{siteDescription||"برای این صفحه توضیح اختصاصی ثبت نشده است."}</p>
     </div>
+    <details className="fst-seo-details">
+      <summary>تصویر و پیش‌نمایش اشتراک‌گذاری</summary>
+    <Field label="تصویر Open Graph" value={activePage.imageUrl} max={500} onChange={v=>updatePage("imageUrl",v)} placeholder={current?.imageUrl||seo.defaultImage} hint="عکس نمایش‌داده‌شده هنگام اشتراک‌گذاری لینک."/>
+    {uploadField("page")}
+    <Field label="متن جایگزین تصویر (ALT)" value={activePage.imageAlt} max={250} onChange={v=>updatePage("imageAlt",v)}/>
     {image&&<div className="fst-seo-social"><img src={image} alt={activePage.imageAlt||"عکس اشتراک‌گذاری"}/><div><b>{siteTitle}</b><p>{siteDescription}</p></div></div>}
+    </details>
     <div className="fst-seo-checks"><strong>بررسی سریع کیفیت صفحه</strong>
     {warnings.length?warnings.map((v,i)=><p key={i}><AlertCircle size={15}/>{v}</p>):
        <p><CheckCircle2 size={15}/> مورد مهمی در بررسی اولیه دیده نشد.</p>}</div>
@@ -195,6 +205,10 @@ export default function SeoStudio(){
   {tab==="advanced"&&<div className="fst-seo-columns">
     <section className="fst-seo-panel">
      <h2>ایندکس و سرویس‌های گوگل</h2>
+     <Field label="نام برند" value={seo.siteName} max={120} onChange={v=>update("siteName",v)} hint="نامی که مشتریان شما می‌شناسند."/>
+    <Field label="دامنه اصلی" value={seo.siteUrl} max={2000} onChange={v=>update("siteUrl",v)} placeholder="https://fertiniperfume.com" hint="دامنه واقعی با HTTPS؛ در کانونیکال و نقشه سایت استفاده می‌شود."/>
+    <Toggle title="اجازه نمایش سایت در گوگل" description="در حالت عادی برای فروشگاه فعال باشد؛ در دوره آماده‌سازی می‌توانید خاموش کنید."
+      checked={seo.indexSite} onChange={v=>update("indexSite",v)}/>
      <Toggle title="ساخت نقشه سایت (Sitemap)" description="فهرست صفحه‌های قابل نمایش برای موتورهای جستجو."
        checked={seo.sitemapEnabled} onChange={v=>update("sitemapEnabled",v)}/>
      <Toggle title="داده‌های ساختاریافته JSON-LD" description="معرفی برند و محصولات به موتورهای جستجو."
@@ -222,10 +236,11 @@ export default function SeoStudio(){
      <p className="fst-seo-note">تغییرات سایت روی متادیتا، Open Graph، robots.txt و sitemap.xml اعمال می‌شود. نمایش قطعی در گوگل به خزیدن و ایندکس شدن سایت وابسته است.</p>
     </section>
   </div>}
+  </fieldset>
   <footer className="fst-seo-savebar">
-   <span>{changed?"تغییرات ذخیره نشده‌اند":"همه تغییرات ذخیره شده‌اند"}</span>
-   <div><button className="fst-btn" type="button" disabled={busy} onClick={()=>void reload()}><RefreshCw size={15}/> بازخوانی</button>
-   <button className="fst-btn fst-btn-primary" type="submit" disabled={busy||!changed}><Save size={16}/> {busy?"در حال ذخیره…":"ذخیره تنظیمات"}</button></div>
+   <span>{uploading?"ابتدا منتظر پایان بارگذاری بمانید":changed?"تغییرات ذخیره نشده‌اند":"همه تغییرات ذخیره شده‌اند"}</span>
+   <div><button className="fst-btn" type="button" disabled={busy||uploading} onClick={()=>void reload()}><RefreshCw size={15}/> بازخوانی</button>
+   <button className="fst-btn fst-btn-primary" type="submit" disabled={busy||uploading||!changed}><Save size={16}/> {busy?"در حال ذخیره…":"ذخیره تنظیمات"}</button></div>
   </footer>
   </form>
  </div>;

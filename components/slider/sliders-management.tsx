@@ -13,7 +13,7 @@ import {
     Empty,
     Spin,
 } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import MobileSliderCard from "./mobile-slider-card";
 import AdminPageHeader from "../panel-sections/admin-page-header";
@@ -37,7 +37,7 @@ export default function SlidersManagement() {
 
     const isEdit = !!editingItem;
 
-    const fetchSliders = async () => {
+    const fetchSliders = useCallback(async () => {
         try {
             setLoading(true);
 
@@ -53,18 +53,19 @@ export default function SlidersManagement() {
             }
 
             setItems(Array.isArray(data?.data) ? data.data : []);
-        } catch (error: any) {
-            message.error(error?.message || "خطا در دریافت اسلایدرها");
+        } catch (error: unknown) {
+            message.error((error instanceof Error && error.message) || "خطا در دریافت اسلایدرها");
         } finally {
             setLoading(false);
         }
-    };
+    }, [message]);
 
     useEffect(() => {
-        fetchSliders();
-    }, []);
+        const timer=window.setTimeout(()=>void fetchSliders(),0);
+        return ()=>window.clearTimeout(timer);
+    }, [fetchSliders]);
 
-    const extractErrorMessage = (data: any) => {
+    const extractErrorMessage = (data: {message?:string;errors?:{fieldErrors?:Record<string,string[]>}}|null) => {
         if (data?.errors?.fieldErrors) {
             const fieldErrors = data.errors.fieldErrors;
             const firstField = Object.keys(fieldErrors)[0];
@@ -111,8 +112,8 @@ export default function SlidersManagement() {
             message.success("اسلایدر با موفقیت ایجاد شد");
             closeForm();
             await fetchSliders();
-        } catch (error: any) {
-            message.error(error?.message || "خطا در ایجاد اسلایدر");
+        } catch (error: unknown) {
+            message.error((error instanceof Error && error.message) || "خطا در ایجاد اسلایدر");
         } finally {
             setSubmitLoading(false);
         }
@@ -140,8 +141,8 @@ export default function SlidersManagement() {
             message.success("اسلایدر با موفقیت ویرایش شد");
             closeForm();
             await fetchSliders();
-        } catch (error: any) {
-            message.error(error?.message || "خطا در ویرایش اسلایدر");
+        } catch (error: unknown) {
+            message.error((error instanceof Error && error.message) || "خطا در ویرایش اسلایدر");
         } finally {
             setSubmitLoading(false);
         }
@@ -168,15 +169,14 @@ export default function SlidersManagement() {
 
                     message.success("اسلایدر حذف شد");
                     await fetchSliders();
-                } catch (error: any) {
-                    message.error(error?.message || "خطا در حذف اسلایدر");
+                } catch (error: unknown) {
+                    message.error((error instanceof Error && error.message) || "خطا در حذف اسلایدر");
                 }
             },
         });
     };
 
-    const columns = useMemo(
-        () => [
+    const columns = [
             {
                 title: "تصویر",
                 dataIndex: "image_url",
@@ -249,9 +249,7 @@ export default function SlidersManagement() {
                     </Space>
                 ),
             },
-        ],
-        [handleDelete],
-    );
+    ];
 
     const formNode = (
         <SliderForm
@@ -271,8 +269,8 @@ export default function SlidersManagement() {
     return (
         <div className="space-y-4">
             <AdminPageHeader
-                title="مدیریت اسلایدرها"
-                subtitle="اسلایدهای ثبت‌شده را بررسی و ویرایش کن. اسلایدهای هیرو صفحه اصلی از ویرایشگر محتوا هم مدیریت می‌شوند."
+                title="اسلایدرهای محصول (قدیمی)"
+                subtitle="اسلایدرهای محصول قدیمی را مدیریت کن. تصاویر بالای صفحه اصلی از بخش مدیریت صفحه اصلی تغییر می‌کنند."
                 actions={<Button type="primary" onClick={() => {
                     setEditingItem(null);
                     setOpenForm(true);

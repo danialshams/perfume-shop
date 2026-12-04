@@ -1,0 +1,23 @@
+.fertini-studio .fst-content-sections{display:grid;gap:12px;padding:0;border:0;margin:0}
+.fertini-studio .fst-content-section,.fertini-studio .fst-content-preview-toggle{padding:0}
+.fertini-studio :is(.fst-content-section,.fst-content-preview-toggle)>summary{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:54px;padding:10px 16px;
+ cursor:pointer;font-weight:650;list-style:none;color:#294936;
+}
+.fertini-studio :is(.fst-content-section,.fst-content-preview-toggle)>summary::-webkit-details-marker{display:none}
+.fertini-studio :is(.fst-content-section,.fst-content-preview-toggle)[open]>summary{border-bottom:1px solid var(--fst-line,#e3ebe3)}
+.fertini-studio :is(.fst-content-section,.fst-content-preview-toggle)[open]>summary>svg{transform:rotate(180deg)}
+.fertini-studio .fst-content-section__body{padding:14px 16px 16px;min-width:0}
+.fertini-studio .fst-content-section__body>.fst-helper:first-child{margin-top:0}
+.fertini-studio .fst-content-preview-toggle>.fst-live-preview{border:0}
+.fertini-studio .fst-content-form>.fst-save-bar{margin-top:12px}
+.fertini-studio .fst-content-section :is(button,.fst-btn){min-height:44px}
+@media(max-width:1050px){
+ .fertini-studio .fst-content-workbench>.fst-content-preview{order:1;position:static;max-height:none;overflow:visible}
+ .fertini-studio .fst-content-workbench>.fst-content-editor{order:0}
+}
+@media(max-width:480px){
+ .fertini-studio .fst-content-section__body{padding:12px}
+ .fertini-studio .fst-content-section .fst-product-pick :is(button,select){min-height:44px}
+ .fertini-studio .fst-content-section .fst-list-row{flex-wrap:wrap}
+}

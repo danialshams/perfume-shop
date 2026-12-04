@@ -84,6 +84,7 @@ export const orderService = {
     search?: string;
     status?: string;
     payment_status?: string;
+    shipping_status?: "SHIPPED" | "NOT_SHIPPED";
   }) {
     return await orderRepository.findAdminList({
       page: params?.page ?? 1,
@@ -91,6 +92,7 @@ export const orderService = {
       search: params?.search,
       status: params?.status,
       payment_status: params?.payment_status,
+      shipping_status: params?.shipping_status,
     });
   },
 
@@ -128,7 +130,7 @@ export const orderService = {
       if(existing.payment_status!=="PAID")throw new Error("امکان ارسال سفارش پرداخت‌نشده وجود ندارد.");
       const transitions:Record<string,string[]>={
         PROCESSING:["PROCESSING","SHIPPED"],
-        SHIPPED:["PROCESSING","SHIPPED"],
+        SHIPPED:["PAID","PROCESSING","SHIPPED"],
         DELIVERED:["SHIPPED","DELIVERED"]
       };
       if(!transitions[data.status]?.includes(existing.status))

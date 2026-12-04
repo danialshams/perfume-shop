@@ -2,7 +2,7 @@
 
 import { ProductQueryParams } from "@/lib/product";
 import { Button, Input } from "antd";
-import { Search, RotateCcw } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 type Props = {
     filters: ProductQueryParams;
@@ -18,38 +18,18 @@ export default function ProductsFilters({
     onReset,
 }: Props) {
     return (
-        <section className="fst-product-filters mb-5">
-            <div className="grid grid-cols-1 gap-3">
-                <Input
-                    size="large"
-                    placeholder="جستجو بر اساس نام یا شناسه عطر"
-                    value={filters.search ?? ""}
-                    onChange={(e) =>
-                        onChange({ ...filters, search: e.target.value, page: 1 })
-                    }
-                    onPressEnter={onSearch}
-                />
-
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-3">
-                <Button
-                    type="primary"
-                    size="large"
-                    onClick={onSearch}
-                    icon={<Search size={16} />}
-                >
-                    جستجو
-                </Button>
-
-                <Button
-                    size="large"
-                    onClick={onReset}
-                    icon={<RotateCcw size={16} />}
-                >
-                    پاک‌کردن
-                </Button>
-            </div>
+        <section className="fst-catalog-search" aria-label="جست‌وجوی محصولات">
+            <Input
+                size="large"
+                prefix={<Search size={16} aria-hidden="true" />}
+                placeholder="نام یا شناسه عطر"
+                aria-label="نام یا شناسه عطر"
+                value={filters.search ?? ""}
+                onChange={(e) => onChange({ ...filters, search: e.target.value, page: 1 })}
+                onPressEnter={onSearch}
+            />
+            <Button size="large" type="default" onClick={onSearch}>جست‌وجو</Button>
+            <Button size="large" aria-label="پاک کردن جست‌وجو" title="پاک کردن جست‌وجو" icon={<X size={16}/>} onClick={onReset}/>
         </section>
     );
 }

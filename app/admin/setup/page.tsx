@@ -30,21 +30,21 @@ export default function SetupAdminPage() {
     finally { setBusy(false); }
   }
   const field = "w-full rounded-lg border border-[#dfe7df] bg-white px-4 py-3.5 text-base text-[#253b2d] outline-none focus:border-[#8eae94]";
-  return <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#f6f5f1] p-5 text-[#253b2d]">
-    <section className="w-full max-w-md rounded-lg border border-[#e2e9e1] bg-white px-6 py-9 shadow-none sm:px-9">
-      <div className="mb-9 text-center"><small className="tracking-[.25em] text-[#718e79]" dir="ltr">FERTINI ADMINISTRATOR</small>
-        <h1 className="mt-4 text-2xl font-semibold">راه‌اندازی پنل مدیریت</h1>
+  return <main dir="rtl" className="flex min-h-[100dvh] items-start sm:items-center justify-center bg-[#f6f5f1] p-3 sm:p-5 text-[#253b2d]">
+    <section className="w-full max-w-md rounded-lg border border-[#e2e9e1] bg-white px-4 py-6 shadow-none sm:px-8">
+      <div className="mb-5 text-center"><small className="tracking-[.25em] text-[#718e79]" dir="ltr">FERTINI ADMINISTRATOR</small>
+        <h1 className="mt-2 text-2xl font-semibold">راه‌اندازی پنل مدیریت</h1>
         <p className="mt-3 text-sm leading-7 text-[#819083]">این فرم فقط برای ساخت اولین مدیر فروشگاه است. بعد از ثبت، راه‌اندازی مجدد غیرفعال می‌شود.</p>
       </div>
       {done ? <div className="space-y-5">
         <p role="status" className="rounded-lg bg-[#edf5ed] p-4 text-sm leading-7 text-[#43624b]">{message}</p>
         <Link href="/admin/login" className="flex items-center justify-center gap-2 rounded-lg bg-[#425e4b] px-4 py-3.5 text-sm text-white">ورود به پنل <ArrowLeft size={16}/></Link>
-      </div> : <form onSubmit={e => void submit(e)} className="grid gap-5">
+      </div> : <form onSubmit={e => void submit(e)} aria-busy={busy} className="grid gap-4">
         <label className="grid gap-2 text-sm">نام و نام خانوادگی
           <input className={field} autoComplete="name" maxLength={120} minLength={2} required
             value={fullName} onChange={e => setFullName(e.target.value)}/></label>
         <label className="grid gap-2 text-sm">ایمیل مدیر
-          <input type="email" dir="ltr" className={field} autoComplete="email" maxLength={190} required
+          <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} dir="ltr" className={field} autoComplete="email" maxLength={190} required
             value={email} onChange={e => setEmail(e.target.value)}/></label>
         <label className="grid gap-2 text-sm">رمز عبور
           <input type="password" dir="ltr" className={field} minLength={14} maxLength={128}

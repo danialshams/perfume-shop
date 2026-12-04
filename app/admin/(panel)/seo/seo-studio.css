@@ -62,3 +62,11 @@
  .fst-seo-tabs button{font-size:10px}.fst-seo-list button{display:grid;gap:3px}
  .fst-seo-list button small{text-align:right}.fst-seo-social img{height:130px}}
 @media(prefers-reduced-motion:reduce){.fst-seo-tabs button{transition:none}}
+.fst-seo-start-guide{margin-bottom:14px}
+.fst-seo-details>summary,.fst-seo-page-picker>summary{min-height:44px;cursor:pointer;font-weight:650;align-content:center}
+.fst-seo-page-picker>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none}
+.fst-seo-page-picker>summary::-webkit-details-marker{display:none}
+.fst-seo-page-picker[open]>summary>svg{transform:rotate(180deg)}
+.fst-seo-page-picker[open]>*+*{margin-top:12px}
+.fst-seo-details .fst-seo-upload{min-height:44px;max-width:100%;margin-block:10px}
+@media(min-width:1001px){.fst-seo-page-picker{grid-column:1/-1}}

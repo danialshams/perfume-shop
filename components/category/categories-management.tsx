@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { App, Button } from "antd";
-import { Plus } from "lucide-react";
+import { App, Button, Input } from "antd";
+import { Plus, Search } from "lucide-react";
 
 import { CategoryFormValues, CategoryItem } from "./category-types";
 import CategoriesTable from "./categories-table";
@@ -77,6 +77,7 @@ export default function CategoriesManagement() {
     const [submitting, setSubmitting] = useState(false);
 
     const [items, setItems] = useState<CategoryItem[]>([]);
+    const [search,setSearch]=useState("");
     const [createOpen, setCreateOpen] = useState(false);
     const [editItem, setEditItem] = useState<CategoryItem | null>(null);
 
@@ -107,6 +108,12 @@ export default function CategoriesManagement() {
     useEffect(() => {
         fetchCategories();
     }, []);
+
+    const filteredItems=useMemo(()=>{
+        const normalize=(text:string)=>text.normalize("NFKC").replace(/ي/g,"ی").replace(/ك/g,"ک").toLocaleLowerCase("fa").trim();
+        const q=normalize(search);
+        return q?items.filter(item=>normalize([item.name,item.slug,...(item.parent_names??[])].join(" ")).includes(q)):items;
+    },[items,search]);
 
     const parentOptions = useMemo(() => items, [items]);
 
@@ -247,6 +254,12 @@ export default function CategoriesManagement() {
                 }
             />
 
+            <div className="fst-catalog-search">
+                <Input allowClear size="large" prefix={<Search size={16} aria-hidden="true"/>}
+                  placeholder="نام دسته یا والد"
+                  aria-label="جست‌وجوی دسته‌بندی" value={search} onChange={event=>setSearch(event.target.value)} />
+            </div>
+
             {loading ? (
                 <AdminLoading text="در حال دریافت دسته‌بندی‌ها..." />
             ) : items.length === 0 ? (
@@ -254,10 +267,12 @@ export default function CategoriesManagement() {
                     title="دسته‌بندی‌ای ثبت نشده"
                     description="برای شروع، یک دسته‌بندی جدید ایجاد کنید."
                 />
+            ) : !filteredItems.length ? (
+                <AdminEmptyState title="نتیجه‌ای پیدا نشد" description="نام دسته یا والد آن را دوباره بررسی کنید." />
             ) : (
                 <>
-                    <div className="grid gap-4 md:hidden">
-                        {items.map((item) => (
+                    <div className="grid gap-2 md:hidden">
+                        {filteredItems.map((item) => (
                             <MobileCategoryCard
                                 key={item.id}
                                 category={item}
@@ -269,7 +284,7 @@ export default function CategoriesManagement() {
 
                     <div className="hidden md:block">
                         <CategoriesTable
-                            data={items}
+                            data={filteredItems}
                             loading={loading}
                             onEdit={openEditDrawer}
                             onDelete={handleDelete}

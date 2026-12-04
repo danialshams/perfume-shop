@@ -1,19 +1,19 @@
 "use client";
 import {ArrowUpLeft,LogOut,Menu,ChevronLeft} from "lucide-react";
 import {useRouter,usePathname} from "next/navigation";
-import {useState} from "react";
+import {useState,type MouseEventHandler} from "react";
 import NotificationBell from "@/components/panel-sections/notification-bell";
 
 const names:Record<string,string>={
  dashboard:"نمای کلی",products:"محصولات و موجودی",orders:"سفارش‌ها",
  categories:"دسته‌بندی محصولات","scent-families":"گروه‌های بویایی",
  shipping:"روش‌های ارسال",coupons:"کدهای تخفیف",payments:"تراکنش‌ها",
- content:"مدیریت صفحه اصلی",sliders:"اسلایدهای فروشگاه",
+ content:"مدیریت صفحه اصلی",sliders:"اسلایدرهای قدیمی",
  campaigns:"کمپین‌ها",music:"موسیقی فروشگاه",seo:"مدیریت سئو",
- customers:"باشگاه مشتریان",support:"چت آنلاین",reviews:"دیدگاه‌ها",
+ customers:"باشگاه مشتریان",support:"پیام‌های مشتریان",reviews:"دیدگاه‌ها",
  faq:"سؤال‌های متداول",media:"رسانه‌های محصولات"
 };
-export default function AdminHeader({onMenuClick,previewGuest=false}:{onMenuClick?:()=>void;previewGuest?:boolean}){
+export default function AdminHeader({onMenuClick,menuOpen=false,previewGuest=false}:{onMenuClick?:MouseEventHandler<HTMLButtonElement>;menuOpen?:boolean;previewGuest?:boolean}){
  const pathname=usePathname(),router=useRouter(),[busy,setBusy]=useState(false);
  const current=names[pathname.split("/")[2]||"dashboard"]||"مدیریت";
  async function logout(){
@@ -24,7 +24,7 @@ export default function AdminHeader({onMenuClick,previewGuest=false}:{onMenuClic
  }
  return <header className="fst-topbar">
   <div className="fst-route">
-   <button type="button" className="fst-menu-trigger" aria-label="باز کردن منوی مدیریت" aria-controls="fst-main-sidebar" onClick={onMenuClick}><Menu size={21}/></button>
+   <button type="button" className="fst-menu-trigger" aria-label="باز کردن منوی مدیریت" aria-controls="fst-main-sidebar" aria-expanded={menuOpen} onClick={onMenuClick}><Menu size={21}/></button>
    <span className="fst-route-parent">FERTINI STUDIO <ChevronLeft size={14}/></span>
    <strong>{current}</strong>
   </div>

@@ -1,0 +1,76 @@
+.fst-engagement.eng-admin{--eng-line:#e3e8e2;--eng-ink:#26392d;--eng-muted:#5b6d62;--eng-accent:#315641;padding:0;gap:14px;color:var(--eng-ink)}
+.fst-engagement .eng-admin-heading{align-items:flex-start}
+.fst-engagement .eng-admin-heading h1{font-size:clamp(23px,4vw,30px);font-weight:650}
+.fst-engagement .eng-admin-heading p{color:var(--eng-muted);line-height:1.55}
+.fst-engagement .eng-admin-heading>button{flex:none}
+.fst-engagement button:not(.eng-chat-list button){min-height:44px}
+.fst-engagement button.fst-engagement-secondary{background:#fff;border:1px solid var(--eng-line);color:var(--eng-ink)}
+.fst-engagement .eng-admin-tabs,.fst-engagement-filter{display:flex;flex-wrap:wrap;gap:6px;min-width:0;padding:0}
+.fst-engagement .eng-admin-tabs button,.fst-engagement-filter button{padding-inline:10px;font-size:13px}
+.fst-engagement-filter button[aria-pressed=true]{background:#e8f1eb;border-color:#94af9d;color:#203e2b}
+.fst-engagement .eng-admin-notice{margin:0;overflow-wrap:anywhere}
+.fst-engagement .eng-chat-desk{background:#fff;border-color:var(--eng-line);overflow:visible}
+.fst-engagement .eng-chat-list{border-color:var(--eng-line);padding:12px}
+.fst-engagement .eng-chat-list h2,.fst-engagement .eng-chat-conversation h2{margin:0;color:var(--eng-ink);font-weight:600;overflow-wrap:anywhere}
+.fst-engagement .eng-chat-list>button{min-height:54px;grid-template-columns:18px minmax(0,1fr) max-content;align-items:center;gap:9px;padding:8px 10px}
+.fst-engagement .eng-chat-list>button span{display:grid;min-width:0;gap:3px}
+.fst-engagement .eng-chat-list>button b,.fst-engagement .eng-chat-list>button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fst-engagement .eng-chat-list>button em{color:var(--eng-muted);border-radius:8px;padding:2px 6px;background:#eff3ef}
+.fst-engagement .eng-chat-conversation{padding:12px}
+.fst-engagement-thread-head{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--eng-line);padding-bottom:8px}
+.fst-engagement-thread-head>div{flex:1;min-width:0}
+.fst-engagement-thread-head small{overflow-wrap:anywhere;color:var(--eng-muted)}
+.fst-engagement button.fst-engagement-back{display:none}
+.fst-engagement .eng-chat-stream p{overflow-wrap:anywhere}
+.fst-engagement .eng-chat-conversation form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;background:#fff;margin-top:auto;padding-top:8px;border-top:1px solid var(--eng-line)}
+.fst-engagement .eng-chat-conversation form textarea{min-width:0;resize:vertical;max-height:160px}
+.fst-engagement .eng-entry-list{gap:8px}
+.fst-engagement .eng-entry-list article,.fst-engagement .eng-entry-list>form,.fst-engagement .eng-settings{border-color:var(--eng-line);padding:13px;gap:8px}
+.fst-engagement .eng-entry-list article>p{margin:0;overflow-wrap:anywhere}
+.fst-engagement-entry-title,.fst-engagement details summary{display:flex;justify-content:space-between;align-items:center;gap:8px;overflow-wrap:anywhere}
+.fst-engagement details summary{min-height:44px;cursor:pointer;list-style:none;color:var(--eng-ink);font-weight:550}
+.fst-engagement details summary::-webkit-details-marker{display:none}
+.fst-engagement details summary svg{flex:none}
+.fst-engagement details[open] summary svg{transform:rotate(180deg)}
+.fst-engagement details[open]>:not(summary){margin-top:8px}
+.fst-engagement-actions{display:flex;gap:6px;flex-wrap:wrap}
+.fst-engagement .fst-engagement-search{display:flex;align-items:center;gap:8px;padding-inline:8px;border:1px solid var(--eng-line);border-radius:8px;background:#fff}
+.fst-engagement .fst-engagement-search svg{flex:none;color:var(--eng-muted)}
+.fst-engagement .fst-engagement-search input{border:0;min-height:44px}
+@media(min-width:821px){.fst-engagement .eng-chat-desk{grid-template-columns:minmax(180px,270px) minmax(0,1fr)}}
+@media(max-width:820px){
+  .fst-engagement .eng-chat-desk{grid-template-columns:minmax(0,1fr);min-height:0}
+  .fst-engagement .eng-chat-list{max-height:none;overflow:visible;border:0}
+  .fst-engagement[data-show-conversation=false] .eng-chat-conversation,.fst-engagement[data-show-conversation=true] .eng-chat-list{display:none}
+  .fst-engagement[data-show-conversation=true] .eng-admin-heading,.fst-engagement[data-show-conversation=true] .eng-admin-tabs{display:none}
+  .fst-engagement button.fst-engagement-back{display:inline-flex}
+  .fst-engagement .eng-chat-conversation{min-height:0}
+  .fst-engagement .eng-chat-stream{min-height:180px;max-height:calc(100dvh - 265px)}
+  .fst-engagement .eng-chat-conversation form{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));z-index:2;padding:8px 0}
+}
+@media(max-width:360px){.fst-engagement .eng-chat-conversation form{grid-template-columns:minmax(0,1fr)}.fst-engagement .eng-chat-conversation form button{justify-self:end}}
+.fst-customer-person summary{display:grid;grid-template-columns:32px minmax(0,1fr) 18px;gap:8px;align-items:center;min-height:44px;list-style:none;cursor:pointer}
+.fst-customer-person summary::-webkit-details-marker{display:none}
+.fst-customer-person-summary{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.fst-customer-person-summary>span,.fst-customer-person dt{font-size:12px;color:#51645a}
+.fst-customer-person[open] summary svg{transform:rotate(180deg)}
+.fst-customer-person dl{display:grid;gap:7px;margin:9px 0 0;padding-top:9px;border-top:1px solid #e3e8e2}
+.fst-customer-person dl div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fst-customer-person dd{margin:0}
+@media(max-width:820px){
+  .fst-customer-compact .fst-club-mobile .fst-customer-person{padding:9px 11px}
+  .fst-customer-compact .fst-club-tools form button,.fst-customer-compact .fst-club-pagination button{min-height:44px}
+}
+.fst-customer-stats{margin-block:0 12px;border:1px solid #e3e8e2;border-radius:8px;background:#fff;padding-inline:12px}
+.fst-customer-stats summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;list-style:none;cursor:pointer;font-weight:600}
+.fst-customer-stats summary::-webkit-details-marker{display:none}
+.fst-customer-stats[open] summary svg{transform:rotate(180deg)}
+.fst-customer-stats p{margin-block:0 12px;color:#51645a;font-size:12px}
+.fertini-studio .fst-customer-compact .fst-customer-stats .fst-club-summary{margin-block:0 8px}
+@media(max-width:820px){
+  .fertini-studio .fst-customer-compact .fst-customer-stats .fst-club-summary>div{min-height:0;padding:9px;gap:4px}
+}
+.fst-engagement-heading-actions{display:flex;align-items:center;gap:6px;flex:none}
+.fst-engagement .eng-admin-heading>div:first-child{min-width:0}
+.fst-engagement-heading-actions>button{padding-inline:9px}
+@media(max-width:360px){.fst-engagement .eng-admin-heading:has(.fst-engagement-heading-actions>button:nth-child(2)){flex-wrap:wrap}}

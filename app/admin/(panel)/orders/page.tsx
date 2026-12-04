@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 
 type OrderListItem = {
   id: number;
@@ -116,7 +117,7 @@ type ApiDetailsResponse = {
   data: OrderDetails;
 };
 
-const PAYMENT_STATUS_OPTIONS = ["PAID", "FAILED"];
+const PAYMENT_STATUS_OPTIONS = ["PAID", "UNPAID", "FAILED", "REFUNDED"];
 const SHIPPING_STATUS_OPTIONS = ["SHIPPED", "NOT_SHIPPED"];
 
 /* ---------- formatters ---------- */
@@ -155,10 +156,6 @@ function getPhoneDigits(value: string | null | undefined) {
   }
 
   return phone;
-}
-
-function getComparablePhone(value: string | null | undefined) {
-  return getPhoneDigits(value);
 }
 
 function isMobileNumber(value: string | null | undefined) {
@@ -229,6 +226,10 @@ function getCustomerLandline(order: {
 
 function translatePaymentStatus(status: string | null | undefined) {
   switch (status) {
+    case "UNPAID":
+      return "پرداخت‌نشده";
+    case "REFUNDED":
+      return "برگشت وجه";
     case "PAID":
       return "موفق";
     case "FAILED":
@@ -238,26 +239,25 @@ function translatePaymentStatus(status: string | null | undefined) {
   }
 }
 
+const visiblePaymentStatus = (order: OrderListItem | OrderDetails) =>
+  ["PAID", "REFUNDED"].includes(order.payment_status)
+    ? order.payment_status : order.payment_record_status || order.payment_status;
+
 function translatePaymentRecordStatus(status: string | null | undefined) {
   switch (status) {
+    case "PENDING":
+      return "در انتظار";
+    case "UNPAID":
+      return "پرداخت‌نشده";
+    case "CANCELLED":
+      return "لغوشده";
+    case "REFUNDED":
+      return "برگشت وجه";
     case "SUCCESS":
     case "PAID":
       return "موفق";
     case "FAILED":
       return "ناموفق";
-    default:
-      return status || "—";
-  }
-}
-
-function translateShippingStatus(status: string | null | undefined) {
-  switch (status) {
-    case "SHIPPED":
-    case "DELIVERED":
-      return "ارسال شده";
-    case "NOT_SHIPPED":
-    case "PROCESSING":
-      return "ارسال نشده";
     default:
       return status || "—";
   }
@@ -398,10 +398,6 @@ function AdminOrdersPageContent() {
   const searchParams = useSearchParams();
 
   const [orders, setOrders] = useState<OrderListItem[]>([]);
-  const [filteredOrders, setFilteredOrders] = useState<OrderListItem[]>([]);
-  const [orderProductNames, setOrderProductNames] = useState<
-    Record<number, string>
-  >({});
 
   const [page, setPage] = useState(1);
   const [limit] = useState(10);
@@ -414,7 +410,7 @@ function AdminOrdersPageContent() {
   const [shippingStatus, setShippingStatus] = useState("");
   const [showFilters, setShowFilters] = useState(false);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [operationError,setOperationError]=useState("");
@@ -422,6 +418,9 @@ function AdminOrdersPageContent() {
   const [selectedOrder, setSelectedOrder] = useState<OrderDetails | null>(null);
   const [adminNoteDraft,setAdminNoteDraft]=useState("");
   const [openDetails, setOpenDetails] = useState(false);
+  const detailDialog = useRef<HTMLDialogElement>(null);
+  const detailReturnFocus = useRef<HTMLButtonElement>(null);
+  const requestId = useRef(0);
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
@@ -429,156 +428,41 @@ function AdminOrdersPageContent() {
     params.set("page", String(page));
     params.set("limit", String(limit));
 
-    if (paymentStatus) {
-      params.set("payment_status", paymentStatus);
-    }
-
+    if (paymentStatus) params.set("payment_status", paymentStatus);
+    if (shippingStatus) params.set("shipping_status", shippingStatus);
+    if (search) params.set("search", search);
     return params.toString();
-  }, [page, limit, paymentStatus]);
+  }, [page, limit, paymentStatus, shippingStatus, search]);
 
-  function getOrderProductName(
-    order: OrderListItem,
-    productNames: Record<number, string> = orderProductNames
-  ) {
-    return order.first_product_name || productNames[order.id] || "";
-  }
-
-  function getOrderProductNameForDisplay(order: OrderListItem) {
-    return getOrderProductName(order) || "…";
-  }
-
-  function applyClientFilters(
-    list: OrderListItem[],
-    value: string,
-    selectedShippingStatus: string,
-    productNames: Record<number, string> = orderProductNames
-  ) {
-    const normalizedValue = value.trim().toLowerCase();
-
-    return list.filter((order) => {
-      const matchesShippingStatus =
-        !selectedShippingStatus ||
-        (selectedShippingStatus === "SHIPPED" && order.status === "SHIPPED") ||
-        (selectedShippingStatus === "NOT_SHIPPED" &&
-          order.status !== "SHIPPED");
-
-      if (!matchesShippingStatus) {
-        return false;
-      }
-
-      if (!normalizedValue) {
-        return true;
-      }
-
-      const orderNumber = getOrderNumber(order).toLowerCase();
-      const customerName = (order.customer_name || "").toLowerCase();
-      const customerMobile = getCustomerMobile(order).toLowerCase();
-      const customerLandline = getCustomerLandline(order).toLowerCase();
-      const normalizedSearchPhone = getComparablePhone(normalizedValue);
-      const normalizedMobile = getComparablePhone(customerMobile);
-      const normalizedLandline = getComparablePhone(customerLandline);
-      const firstProductName = getOrderProductName(
-        order,
-        productNames
-      ).toLowerCase();
-
-      return (
-        orderNumber.includes(normalizedValue) ||
-        customerName.includes(normalizedValue) ||
-        customerMobile.includes(normalizedValue) ||
-        customerLandline.includes(normalizedValue) ||
-        (normalizedSearchPhone !== "" &&
-          (normalizedMobile.includes(normalizedSearchPhone) ||
-            normalizedLandline.includes(normalizedSearchPhone))) ||
-        firstProductName.includes(normalizedValue)
-      );
-    });
-  }
-
-  async function fetchOrderProductNames(list: OrderListItem[]) {
-    const ordersWithoutProductName = list.filter(
-      (order) => !order.first_product_name && !orderProductNames[order.id]
-    );
-
-    if (ordersWithoutProductName.length === 0) {
-      setOrderProductNames((currentNames) => ({
-        ...currentNames,
-        ...Object.fromEntries(
-          list
-            .filter((order) => order.first_product_name)
-            .map((order) => [order.id, order.first_product_name || ""])
-        ),
-      }));
-      return;
-    }
-
-    const productNameEntries = await Promise.all(
-      list.map(async (order): Promise<[number, string]> => {
-        if (order.first_product_name) {
-          return [order.id, order.first_product_name];
-        }
-
-        if (orderProductNames[order.id]) {
-          return [order.id, orderProductNames[order.id]];
-        }
-
-        try {
-          const response = await fetch(`/api/v1/orders/${order.id}`, {
-            cache: "no-store",
-          });
-
-          const result: ApiDetailsResponse = await response.json();
-
-          if (!response.ok || !result.success) {
-            return [order.id, ""];
-          }
-
-          return [order.id, result.data.items[0]?.product_name || ""];
-        } catch (error) {
-          console.error(`خطا در دریافت نام محصول سفارش ${order.id}:`, error);
-          return [order.id, ""];
-        }
-      })
-    );
-
-    setOrderProductNames((currentNames) => ({
-      ...currentNames,
-      ...Object.fromEntries(productNameEntries),
-    }));
-  }
-
-  async function fetchOrders() {
-    setLoading(true);setOperationError("");
-
+  const fetchOrders = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    setOperationError("");
     try {
-      const response = await fetch(`/api/v1/orders?${query}`, {
-        cache: "no-store",
-      });
-
+      const response = await fetch(`/api/v1/orders?${query}`, { cache: "no-store" });
       const result: ApiListResponse = await response.json();
-
       if (!response.ok || !result.success) {
-        throw new Error(response.status>=500?"اتصال دیتابیس سفارش‌ها برقرار نیست.":result.message||"دریافت سفارش‌ها ممکن نیست.");
+        throw new Error(response.status >= 500 ? "اتصال دیتابیس سفارش‌ها برقرار نیست." : result.message || "دریافت سفارش‌ها ممکن نیست.");
       }
-
-      setOrders(result.data.items);
-      setFilteredOrders(
-        applyClientFilters(result.data.items, search, shippingStatus)
-      );
-
-      setTotalPages(result.data.totalPages || 1);
+      if (currentRequest !== requestId.current) return;
+      const lastPage = Math.max(1, result.data.totalPages);
+      setTotalPages(lastPage);
       setTotal(result.data.total || 0);
-
-      void fetchOrderProductNames(result.data.items);
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+      setOrders(result.data.items);
     } catch (error) {
-      console.error(error);
+      if (currentRequest !== requestId.current) return;
+      setOrders([]);
       setOperationError(error instanceof Error ? error.message : "خطا در دریافت سفارش‌ها");
     } finally {
-      setLoading(false);
+      if (currentRequest === requestId.current) setLoading(false);
     }
-  }
+  }, [page, query]);
 
-  async function fetchOrderDetails(orderId: number) {
+  const fetchOrderDetails = useCallback(async (orderId: number) => {
     setDetailsLoading(true);
 
     try {
@@ -593,17 +477,9 @@ function AdminOrdersPageContent() {
       }
 
       const details = result.data;
-      const firstProductName = details.items[0]?.product_name || "";
 
       setSelectedOrder(details);
       setAdminNoteDraft(details.admin_notes||"");
-
-      if (firstProductName) {
-        setOrderProductNames((currentNames) => ({
-          ...currentNames,
-          [orderId]: firstProductName,
-        }));
-      }
 
       setOpenDetails(true);
     } catch (error) {
@@ -614,7 +490,7 @@ function AdminOrdersPageContent() {
     } finally {
       setDetailsLoading(false);
     }
-  }
+  }, []);
 
   async function saveAdminNote(){
     if(!selectedOrder||adminNoteDraft.length>1000)return;
@@ -641,14 +517,6 @@ function AdminOrdersPageContent() {
     setActionLoading(true);
 
     setOrders((currentOrders) =>
-      currentOrders.map((currentOrder) =>
-        currentOrder.id === order.id
-          ? { ...currentOrder, status: nextStatus }
-          : currentOrder
-      )
-    );
-
-    setFilteredOrders((currentOrders) =>
       currentOrders.map((currentOrder) =>
         currentOrder.id === order.id
           ? { ...currentOrder, status: nextStatus }
@@ -702,14 +570,6 @@ function AdminOrdersPageContent() {
         )
       );
 
-      setFilteredOrders((currentOrders) =>
-        currentOrders.map((currentOrder) =>
-          currentOrder.id === order.id
-            ? { ...currentOrder, status: previousStatus }
-            : currentOrder
-        )
-      );
-
       if (selectedOrder?.id === order.id) {
         setSelectedOrder((currentOrder) =>
           currentOrder ? { ...currentOrder, status: previousStatus } : currentOrder
@@ -727,14 +587,13 @@ function AdminOrdersPageContent() {
   }
 
   useEffect(() => {
-    void fetchOrders();
-  }, [query]);
-
-  useEffect(() => {
-    setFilteredOrders(
-      applyClientFilters(orders, search, shippingStatus, orderProductNames)
-    );
-  }, [orders, search, shippingStatus, orderProductNames]);
+    const current = requestId;
+    const frame = window.requestAnimationFrame(() => { void fetchOrders(); });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      current.current += 1;
+    };
+  }, [fetchOrders]);
 
   useEffect(() => {
     const openOrderParam = searchParams.get("openOrder");
@@ -749,44 +608,50 @@ function AdminOrdersPageContent() {
       return;
     }
 
-    void fetchOrderDetails(orderId);
+    const frame = window.requestAnimationFrame(() => {
+      void fetchOrderDetails(orderId);
+      const nextParams = new URLSearchParams(searchParams.toString());
+      nextParams.delete("openOrder");
+      const nextQuery = nextParams.toString();
 
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.delete("openOrder");
-
-    const nextQuery = nextParams.toString();
-
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
-      scroll: false,
+      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
     });
-  }, [pathname, router, searchParams]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, router, searchParams, fetchOrderDetails]);
 
-  // بستن شیت جزئیات با Escape
   useEffect(() => {
-    if (!openDetails) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpenDetails(false);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openDetails]);
-
-  // قفل اسکرول صفحه وقتی شیت باز است (مهم برای موبایل)
-  useEffect(() => {
-    if (!openDetails) return;
-
-    const previousOverflow = document.body.style.overflow;
+    const dialog = detailDialog.current;
+    if (!openDetails || !dialog) return;
+    // The trigger is disabled while fetching; browsers drop focus before the
+    // dialog can remember it. Save the original button at activation instead.
+    const previouslyFocused = detailReturnFocus.current ?? document.activeElement;
+    const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    dialog.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    const restore = () => {
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.body.style.overflow = originalOverflow;
+      if (typeof dialog.close === "function" && dialog.open) dialog.close();
+      else dialog.removeAttribute("open");
+      restore();
+      detailReturnFocus.current = null;
     };
   }, [openDetails]);
 
+  const hasFilters = Boolean(search || paymentStatus || shippingStatus);
+  const clearFilters = () => {
+    setPage(1);
+    setSearch("");
+    setSearchInput("");
+    setPaymentStatus("");
+    setShippingStatus("");
+  };
 
  return (
   <div className="fst-orders-page min-w-0" dir="rtl">
@@ -802,90 +667,54 @@ function AdminOrdersPageContent() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowFilters((value) => !value)}
-          className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 md:hidden"
-        >
-          {showFilters ? "بستن فیلتر" : "فیلتر"}
-        </button>
       </div>
     </div>
     {operationError&&<div className="fst-error" role="alert">{operationError}</div>}
-    <main className="fst-orders-workspace w-full">
-      {/* ---------- Filters ---------- */}
-      <div
-        className={`${
-          showFilters ? "block" : "hidden"
-        } fst-orders-filters mb-4 rounded-2xl border border-zinc-200 bg-white p-3 md:mb-6 md:block md:p-4`}
-      >
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:gap-3">
-          <div className="md:col-span-5">
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  setPage(1);
-                  setSearch(searchInput.trim());
-                }
-              }}
-              placeholder="شماره سفارش، مشتری، موبایل یا محصول"
-              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3.5 text-sm placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <select
-              value={paymentStatus}
-              onChange={(event) => {
-                setPage(1);
-                setPaymentStatus(event.target.value);
-              }}
-              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 focus:border-zinc-900 focus:outline-none"
-            >
-              <option value="">وضعیت پرداخت: همه</option>
-              {PAYMENT_STATUS_OPTIONS.map((item) => (
-                <option key={item} value={item}>
-                  {translatePaymentStatus(item)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-3">
-            <select
-              value={shippingStatus}
-              onChange={(event) => {
-                setPage(1);
-                setShippingStatus(event.target.value);
-              }}
-              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 focus:border-zinc-900 focus:outline-none"
-            >
-              <option value="">وضعیت ارسال: همه</option>
-              {SHIPPING_STATUS_OPTIONS.map((item) => (
-                <option key={item} value={item}>
-                  {translateShippingStatus(item)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-1">
-            <button
-              type="button"
-              onClick={() => {
-                setPage(1);
-                setSearch(searchInput.trim());
-              }}
-              className="h-11 w-full rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white transition hover:bg-zinc-800"
-            >
-              جستجو
+    <div className="fst-orders-workspace w-full">
+      <form className="fst-orders-filters mb-4 rounded-2xl border border-zinc-200 bg-white p-3 md:mb-6 md:p-4"
+        aria-label="جست‌وجو و فیلتر سفارش‌ها"
+        onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}>
+        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+          <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-zinc-200 px-3 focus-within:ring-2 focus-within:ring-emerald-700/30">
+            <Search size={17} aria-hidden="true" className="shrink-0 text-zinc-500"/>
+            <span className="sr-only">جست‌وجوی سفارش</span>
+            <input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="سفارش، مشتری، موبایل یا محصول" maxLength={100}
+              className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-zinc-500" />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" className="h-11 rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white">جست‌وجو</button>
+            <button type="button" onClick={() => setShowFilters(value => !value)} aria-expanded={showFilters}
+              aria-controls="fst-order-filters" className="inline-flex h-11 items-center gap-2 rounded-xl border border-zinc-200 px-3 text-sm text-zinc-800">
+              <SlidersHorizontal size={16} aria-hidden="true"/> فیلتر
             </button>
           </div>
         </div>
-      </div>
+        {showFilters && <div id="fst-order-filters" className="mt-3 grid gap-2 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm font-medium text-zinc-700">وضعیت پرداخت
+            <select value={paymentStatus} onChange={(event) => { setPage(1); setPaymentStatus(event.target.value); }}
+              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-base">
+              <option value="">همه</option>
+              {PAYMENT_STATUS_OPTIONS.map(value => <option value={value} key={value}>{translatePaymentStatus(value)}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-zinc-700">وضعیت ارسال
+            <select value={shippingStatus} onChange={(event) => { setPage(1); setShippingStatus(event.target.value); }}
+              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-base">
+              <option value="">همه</option>
+              {SHIPPING_STATUS_OPTIONS.map(value => <option value={value} key={value}>{value === "SHIPPED" ? "ارسال یا تحویل شده" : "ارسال نشده"}</option>)}
+            </select>
+          </label>
+        </div>}
+        {hasFilters && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" aria-label="فیلترهای فعال">
+          {search && <span className="max-w-full break-words rounded-lg bg-emerald-50 px-3 py-1 text-emerald-900">جست‌وجو: {search}</span>}
+          {paymentStatus && <span className="rounded-lg bg-emerald-50 px-3 py-1 text-emerald-900">{translatePaymentStatus(paymentStatus)}</span>}
+          {shippingStatus && <span className="rounded-lg bg-emerald-50 px-3 py-1 text-emerald-900">{shippingStatus === "SHIPPED" ? "ارسال یا تحویل شده" : "ارسال نشده"}</span>}
+          <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center gap-1 px-2 text-zinc-700">
+            <X size={15} aria-hidden="true"/> پاک کردن فیلترها
+          </button>
+        </div>}
+      </form>
 
       {/* ---------- Mobile / tablet list ---------- */}
       <div className="space-y-2.5 lg:hidden">
@@ -893,13 +722,13 @@ function AdminOrdersPageContent() {
           <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-10 text-center text-sm text-zinc-500">
             در حال دریافت…
           </div>
-        ) : filteredOrders.length === 0 ? (
+        ) : orders.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
-            سفارشی یافت نشد
+            {operationError ? "دریافت فهرست کامل نشد." : "سفارشی یافت نشد"}
           </div>
         ) : (
-          filteredOrders.map((order) => {
-            const shipped = order.status === "SHIPPED";
+          orders.map((order) => {
+            const shipped = order.status === "SHIPPED" || order.status === "DELIVERED";
 
             return (
               <article
@@ -912,9 +741,9 @@ function AdminOrdersPageContent() {
                     {getOrderNumber(order)}
                   </span>
                   <StatusBadge
-                    text={order.payment_record_status || order.payment_status}
+                    text={visiblePaymentStatus(order)}
                     translated={translatePaymentRecordStatus(
-                      order.payment_record_status || order.payment_status
+                      visiblePaymentStatus(order)
                     )}
                   />
                 </div>
@@ -924,7 +753,7 @@ function AdminOrdersPageContent() {
                   <InfoRow label="مشتری" value={order.customer_name} />
                   <InfoRow
                     label="محصول"
-                    value={getOrderProductNameForDisplay(order)}
+                    value={order.first_product_name || "—"}
                   />
                   <InfoRow
                     label="مبلغ"
@@ -938,7 +767,7 @@ function AdminOrdersPageContent() {
                     <div className="mt-1 flex items-center gap-2">
                       <ShipToggle
                         shipped={shipped}
-                        disabled={actionLoading || order.payment_status!=="PAID" || !["SHIPPED","PROCESSING"].includes(order.status)}
+                        disabled={actionLoading || order.payment_status!=="PAID" || !["SHIPPED", "PAID", "PROCESSING"].includes(order.status)}
                         onChange={(next) =>
                           void toggleOrderShipped(order, next)
                         }
@@ -948,7 +777,7 @@ function AdminOrdersPageContent() {
                           shipped ? "text-emerald-600" : "text-zinc-500"
                         }`}
                       >
-                        {shipped ? "شده" : "نشده"}
+                        {order.status === "DELIVERED" ? "تحویل‌شده" : shipped ? "شده" : "نشده"}
                       </span>
                     </div>
                   </div>
@@ -958,9 +787,12 @@ function AdminOrdersPageContent() {
                 <div className="flex items-stretch border-t border-zinc-100">
                   <button
                     type="button"
-                    onClick={() => void fetchOrderDetails(order.id)}
+                    onClick={(event) => {
+                      detailReturnFocus.current = event.currentTarget;
+                      void fetchOrderDetails(order.id);
+                    }}
                     disabled={detailsLoading || actionLoading}
-                    className="flex-1 py-3 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-40"
+                    className="min-h-11 flex-1 py-3 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-40"
                   >
                     جزئیات
                   </button>
@@ -999,18 +831,18 @@ function AdminOrdersPageContent() {
                     در حال دریافت…
                   </td>
                 </tr>
-              ) : filteredOrders.length === 0 ? (
+              ) : orders.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
                     className="px-5 py-12 text-center text-sm text-zinc-500"
                   >
-                    سفارشی یافت نشد
+                    {operationError ? "دریافت فهرست کامل نشد." : "سفارشی یافت نشد"}
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((order) => {
-                  const shipped = order.status === "SHIPPED";
+                orders.map((order) => {
+                  const shipped = order.status === "SHIPPED" || order.status === "DELIVERED";
 
                   return (
                     <tr
@@ -1028,18 +860,18 @@ function AdminOrdersPageContent() {
                       <td className="px-5 py-3.5">
                         <div
                           className="max-w-[220px] truncate text-zinc-600"
-                          title={getOrderProductName(order) || undefined}
+                          title={order.first_product_name || undefined}
                         >
-                          {getOrderProductNameForDisplay(order)}
+                          {order.first_product_name || "—"}
                         </div>
                       </td>
                       <td className="px-5 py-3.5">
                         <StatusBadge
                           text={
-                            order.payment_record_status || order.payment_status
+                            visiblePaymentStatus(order)
                           }
                           translated={translatePaymentRecordStatus(
-                            order.payment_record_status || order.payment_status
+                            visiblePaymentStatus(order)
                           )}
                         />
                       </td>
@@ -1053,7 +885,7 @@ function AdminOrdersPageContent() {
                         <div className="flex items-center gap-2">
                           <ShipToggle
                             shipped={shipped}
-                            disabled={actionLoading || order.payment_status!=="PAID" || !["SHIPPED","PROCESSING"].includes(order.status)}
+                            disabled={actionLoading || order.payment_status!=="PAID" || !["SHIPPED", "PAID", "PROCESSING"].includes(order.status)}
                             onChange={(next) =>
                               void toggleOrderShipped(order, next)
                             }
@@ -1063,7 +895,7 @@ function AdminOrdersPageContent() {
                               shipped ? "text-emerald-600" : "text-zinc-400"
                             }`}
                           >
-                            {shipped ? "شده" : "نشده"}
+                            {order.status === "DELIVERED" ? "تحویل‌شده" : shipped ? "شده" : "نشده"}
                           </span>
                         </div>
                       </td>
@@ -1071,7 +903,10 @@ function AdminOrdersPageContent() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void fetchOrderDetails(order.id)}
+                            onClick={(event) => {
+                      detailReturnFocus.current = event.currentTarget;
+                      void fetchOrderDetails(order.id);
+                    }}
                             disabled={detailsLoading || actionLoading}
                             className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40"
                           >
@@ -1102,7 +937,7 @@ function AdminOrdersPageContent() {
             onClick={() =>
               setPage((currentPage) => Math.max(1, currentPage - 1))
             }
-            className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
+            className="min-h-11 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
           >
             قبلی
           </button>
@@ -1112,43 +947,36 @@ function AdminOrdersPageContent() {
             onClick={() =>
               setPage((currentPage) => Math.min(totalPages, currentPage + 1))
             }
-            className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
+            className="min-h-11 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
           >
             بعدی
           </button>
         </div>
       </div>
-    </main>
+    </div>
 
     {/* ---------- Details: bottom sheet on mobile, modal on desktop ---------- */}
     {openDetails && selectedOrder ? (
-      <div
-        className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/40 backdrop-blur-sm sm:items-center sm:p-4"
-        onClick={() => setOpenDetails(false)}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={(event) => event.stopPropagation()}
-          className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-zinc-50 sm:max-h-[88vh] sm:max-w-3xl sm:rounded-2xl"
-        >
+      <dialog ref={detailDialog} aria-modal="true" aria-labelledby="fst-order-details-title"
+        onCancel={(event) => { event.preventDefault(); setOpenDetails(false); }}
+        onClick={(event) => { if (event.target === event.currentTarget) setOpenDetails(false); }}
+        className="fixed inset-0 z-[160] m-auto h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-right backdrop:bg-zinc-900/45 sm:h-auto sm:max-h-[88dvh] sm:max-w-3xl">
+        <div className="flex h-full max-h-[100dvh] w-full flex-col overflow-hidden bg-zinc-50 sm:max-h-[88dvh] sm:rounded-2xl">
           {/* sheet header */}
           <div className="shrink-0 border-b border-zinc-200 bg-white">
             <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-zinc-200 sm:hidden" />
             <div className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="truncate font-mono text-sm font-semibold">
+                  <h2 id="fst-order-details-title" className="truncate font-mono text-sm font-semibold">
                     {getOrderNumber(selectedOrder)}
                   </h2>
                   <StatusBadge
                     text={
-                      selectedOrder.payment_record_status ||
-                      selectedOrder.payment_status
+                      visiblePaymentStatus(selectedOrder)
                     }
                     translated={translatePaymentRecordStatus(
-                      selectedOrder.payment_record_status ||
-                        selectedOrder.payment_status
+                      visiblePaymentStatus(selectedOrder)
                     )}
                   />
                 </div>
@@ -1164,7 +992,7 @@ function AdminOrdersPageContent() {
                 type="button"
                 onClick={() => setOpenDetails(false)}
                 aria-label="بستن"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-700"
               >
                 ✕
               </button>
@@ -1328,7 +1156,7 @@ function AdminOrdersPageContent() {
               <button
                 type="button"
                 onClick={() => setOpenDetails(false)}
-                className="flex-1 rounded-xl bg-zinc-900 py-3 text-sm font-medium text-white transition hover:bg-zinc-800"
+                className="min-h-11 flex-1 rounded-xl bg-zinc-900 py-3 text-sm font-medium text-white transition hover:bg-zinc-800"
               >
                 بستن
               </button>
@@ -1336,7 +1164,7 @@ function AdminOrdersPageContent() {
             </div>
           </div>
         </div>
-      </div>
+      </dialog>
     ) : null}
   </div>
 );
