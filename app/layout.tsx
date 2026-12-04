@@ -29,6 +29,7 @@ import "./fertini-engagement.css";
 import "./fertini-management.css";
 import "./fertini-editorial-pages.css";
 import "./fertini-quiet-interactions.css";
+import "./fertini-touch-menu.css";
 
 export async function generateMetadata():Promise<Metadata>{
   const settings=await currentSeo();

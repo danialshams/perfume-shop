@@ -2,21 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import gsap from "gsap";
-import { ArrowLeft, ArrowUpLeft, Menu, Play, Search, ShoppingBag, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowUpLeft, BookOpen, Home, Info, Menu, Play, Search, ShoppingBag, UserRound, X } from "lucide-react";
 import { useAmbientSound } from "@/components/maison/MaisonAmbientSound";
 import MaisonSoundBars from "@/components/maison/MaisonSoundBars";
 import { lockDocumentScroll } from "@/lib/document-scroll-lock";
 import { useCartCount } from "@/context/CartCountContext";
 import { useGuestCart } from "@/lib/fertini-guest-cart";
 import { useProductSearch } from "@/components/hooks/useProductSearch";
+import { classifyMenuDrag, FERTINI_TOUCH_MENU, menuProgress, settleMenuDrag } from "@/lib/fertini-menu-gesture";
 
 const menuLinks = [
-  { href: "/", label: "صفحه اصلی", sub: "FERTINI / HOME" },
-  { href: "/products", label: "مجموعه عطرها", sub: "THE COLLECTION" },
-  { href: "/journal", label: "ژورنال رایحه", sub: "THE JOURNAL" },
-  { href: "/about", label: "درباره ما", sub: "OUR STORY" },
+  { href: "/", label: "صفحه اصلی", sub: "FERTINI / HOME", icon: Home },
+  { href: "/products", label: "مجموعه عطرها", sub: "THE COLLECTION", icon: ShoppingBag },
+  { href: "/journal", label: "ژورنال رایحه", sub: "THE JOURNAL", icon: BookOpen },
+  { href: "/about", label: "درباره ما", sub: "OUR STORY", icon: Info },
 ] as const;
 
 function SoundToggle({playing,toggle,className}:{
@@ -38,6 +39,12 @@ export default function LuxuryNavbar() {
   const { enabled: soundEnabled, playing: soundPlaying, toggle: toggleSound } = useAmbientSound();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
+  const [menuDrag, setMenuDrag] = useState<number | null>(null);
+  const [hasMenuDragged, setHasMenuDragged] = useState(false);
+  const menuGesture = useRef<{ id: number; x: number; y: number; start: number; open: boolean; dragging: boolean } | null>(null);
+  const suppressMenuClick = useRef(0);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuCloseRef = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [query, setQuery] = useState("");
@@ -50,6 +57,8 @@ export default function LuxuryNavbar() {
   });
 
   const dismiss = useCallback(() => {
+    menuGesture.current = null;
+    setMenuDrag(null);
     setMenuOpen(false);
     setSearchOpen(false);
     setQuery("");
@@ -77,9 +86,9 @@ export default function LuxuryNavbar() {
         lastTriggerRef.current?.focus();
       }
       if (event.key === "Tab") {
-        const panel = document.querySelector<HTMLElement>(".maison-active-overlay");
+        const panel = document.querySelector<HTMLElement>(".maison-active-overlay:not([inert])");
         if (!panel) return;
-        const focusable = [...panel.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])')].filter(el => el.offsetParent !== null);
+        const focusable = [...panel.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])')].filter(el => el.tabIndex >= 0 && el.offsetParent !== null);
         const first = focusable[0], last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -97,7 +106,7 @@ export default function LuxuryNavbar() {
   }, [searchOpen]);
 
   useEffect(() => {
-    if (!menuOpen || !menuPanelRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!menuOpen || !menuPanelRef.current || window.matchMedia(FERTINI_TOUCH_MENU).matches || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const context = gsap.context(() => {
       gsap.fromTo(".maison-menu-entry", { y: 27, opacity: 0 },
         { y: 0, opacity: 1, duration: .73, stagger: .075, ease: "power3.out", clearProps: "transform,opacity" });
@@ -107,11 +116,61 @@ export default function LuxuryNavbar() {
 
   function openMenu(event: React.MouseEvent<HTMLButtonElement>) {
     lastTriggerRef.current = event.currentTarget;
+    setHasMenuDragged(false);
     setSearchOpen(false);
     setQuery("");
     setMenuMounted(true);
     setMenuOpen(true);
   }
+  useEffect(() => {
+    if (!menuOpen || !window.matchMedia(FERTINI_TOUCH_MENU).matches) return;
+    const frame = window.requestAnimationFrame(() => menuCloseRef.current?.focus({ preventScroll: true }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [menuOpen]);
+
+  function beginMenuGesture(event: PointerEvent<HTMLElement>, open: boolean) {
+    if (event.pointerType !== "touch" || !event.isPrimary || searchMounted
+      || (!open && menuMounted) || !window.matchMedia(FERTINI_TOUCH_MENU).matches) return;
+    menuGesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      start: event.timeStamp, open, dragging: false };
+  }
+
+  function moveMenuGesture(event: PointerEvent<HTMLElement>) {
+    const gesture = menuGesture.current;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    const dx = event.clientX - gesture.x;
+    if (!gesture.dragging) {
+      const intent = classifyMenuDrag(dx, event.clientY - gesture.y, gesture.open);
+      if (intent === "ignore") menuGesture.current = null;
+      if (intent !== "drag") return;
+      gesture.dragging = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setHasMenuDragged(true);
+    }
+    const width = menuPanelRef.current?.offsetWidth || Math.min(window.innerWidth, 472);
+    setMenuDrag(menuProgress(dx, width, gesture.open));
+  }
+
+  function finishMenuGesture(event: PointerEvent<HTMLElement>, cancelled = false) {
+    const gesture = menuGesture.current;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    menuGesture.current = null;
+    if (!gesture.dragging) return;
+    suppressMenuClick.current = performance.now() + 350;
+    const width = menuPanelRef.current?.offsetWidth || Math.min(window.innerWidth, 472);
+    const open = cancelled ? gesture.open : settleMenuDrag(event.clientX - gesture.x, width, event.timeStamp - gesture.start, gesture.open);
+    if (!gesture.open && open) lastTriggerRef.current = menuTriggerRef.current;
+    setMenuMounted(true);
+    setMenuOpen(open);
+    setMenuDrag(null);
+    if (gesture.open && !open) lastTriggerRef.current?.focus({ preventScroll: true });
+  }
+
+  function closeMenu() {
+    dismiss();
+    lastTriggerRef.current?.focus({ preventScroll: true });
+  }
+
   useEffect(() => {
     if (!menuMounted || menuOpen) return;
     const timeout=window.setTimeout(()=>setMenuMounted(false),580);
@@ -124,7 +183,7 @@ export default function LuxuryNavbar() {
     return ()=>window.clearTimeout(timeout);
   },[searchMounted,searchOpen]);
   function openSearch(event: React.MouseEvent<HTMLButtonElement>) {
-    lastTriggerRef.current = event.currentTarget;
+    lastTriggerRef.current = menuOpen ? menuTriggerRef.current : event.currentTarget;
     setMenuOpen(false);
     setMenuMounted(false);
     setSearchMounted(true);
@@ -136,7 +195,7 @@ export default function LuxuryNavbar() {
       <header className={"maison-header " + (scrolled ? "maison-header--scrolled" : "")} dir="rtl">
         <div className="maison-header__inner">
           <div className="maison-header__right">
-            <button type="button" className="maison-icon-button maison-menu-trigger" onClick={openMenu} aria-label="باز کردن منو" aria-expanded={menuOpen} aria-controls="maison-menu">
+            <button type="button" className="maison-icon-button maison-menu-trigger" ref={menuTriggerRef} onClick={openMenu} aria-label="باز کردن منو" aria-expanded={menuOpen} aria-controls="maison-menu">
               <Menu size={21} strokeWidth={1.3} />
             </button>
             {soundEnabled && <SoundToggle playing={soundPlaying} toggle={toggleSound} className="fertini-header-sound--mobile"/>}
@@ -161,22 +220,43 @@ export default function LuxuryNavbar() {
         </div>
       </header>
 
-      {menuMounted && (
-        <div id="maison-menu" className={"maison-overlay maison-active-overlay maison-overlay--menu"+(menuOpen?" is-open":" is-closing") } role="dialog" aria-modal="true" aria-label="منوی فروشگاه">
-          <button type="button" className="maison-overlay__backdrop" tabIndex={-1} aria-label="بستن منو" onClick={dismiss}/>
-          <div className="maison-menu" ref={menuPanelRef}>
+      {!menuOpen && !searchMounted && <div className="fertini-menu-edge" aria-hidden="true"
+        onPointerDown={event => beginMenuGesture(event, false)} onPointerMove={moveMenuGesture}
+        onPointerUp={finishMenuGesture} onPointerCancel={event => finishMenuGesture(event, true)}
+        onLostPointerCapture={event => { if (event.target === event.currentTarget) finishMenuGesture(event, true); }} />}
+      {(menuMounted || menuDrag !== null) && (
+        <div id="maison-menu"
+          className={"maison-overlay maison-active-overlay maison-overlay--menu"+(menuOpen?" is-open":" is-closing")+(hasMenuDragged?" has-dragged":"")+(menuDrag !== null?" is-dragging":"")}
+          style={menuDrag !== null ? { "--fertini-menu-progress": menuDrag } as CSSProperties : undefined}
+          role="dialog" aria-modal={menuOpen} aria-hidden={!menuOpen} inert={!menuOpen} aria-label="منوی فروشگاه">
+          <button type="button" className="maison-overlay__backdrop" tabIndex={-1} aria-label="بستن منو" onClick={closeMenu}/>
+          <div className="maison-menu" ref={menuPanelRef}
+            onPointerDown={event => beginMenuGesture(event, true)} onPointerMove={moveMenuGesture}
+            onPointerUp={finishMenuGesture} onPointerCancel={event => finishMenuGesture(event, true)}
+            onLostPointerCapture={event => { if (event.target === event.currentTarget) finishMenuGesture(event, true); }}
+            onClickCapture={event => {
+              if (event.detail > 0 && performance.now() < suppressMenuClick.current) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}>
             <div className="maison-menu__head">
               <span className="maison-overline" lang="en" dir="ltr">FERTINI / INDEX</span>
-              <button type="button" className="maison-icon-button" onClick={dismiss} aria-label="بستن منو"><X size={23} strokeWidth={1.2}/></button>
+              <button type="button" className="maison-icon-button" ref={menuCloseRef} onClick={closeMenu} aria-label="بستن منو"><X size={23} strokeWidth={1.2}/></button>
             </div>
             <nav aria-label="فهرست کامل سایت" className="maison-menu__links">
               {menuLinks.map((item, index) => (
-                <Link key={item.href} href={item.href} onClick={dismiss} className="maison-menu-entry">
+                <Link key={item.href} href={item.href} onClick={dismiss} className="maison-menu-entry" aria-current={pathname === item.href ? "page" : undefined}>
                   <span className="maison-menu__number" lang="en">{String(index+1).padStart(2,"0")}</span>
+                  <item.icon className="fertini-menu-entry-icon" size={23} strokeWidth={1.55} aria-hidden="true"/>
                   <span className="maison-menu__text">{item.label}<small lang="en" dir="ltr">{item.sub}</small></span>
                 </Link>
               ))}
             </nav>
+            <div className="fertini-menu-dock">
+              <button type="button" onClick={openSearch} aria-label="جستجوی عطرها"><Search size={22} strokeWidth={1.5}/></button>
+              <Link href="/account" onClick={dismiss} aria-label="حساب کاربری"><UserRound size={22} strokeWidth={1.5}/></Link>
+            </div>
             <p className="maison-menu__foot" lang="en" dir="ltr">A QUIET STUDY OF SCENT — FERTINI 2026</p>
           </div>
         </div>
