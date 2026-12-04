@@ -40,7 +40,7 @@ export default function LuxuryNavbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [menuDrag, setMenuDrag] = useState<number | null>(null);
-  const [hasMenuDragged, setHasMenuDragged] = useState(false);
+  const menuOpenFrame = useRef(0);
   const menuGesture = useRef<{ id: number; x: number; y: number; start: number; open: boolean; dragging: boolean } | null>(null);
   const suppressMenuClick = useRef(0);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -57,6 +57,8 @@ export default function LuxuryNavbar() {
   });
 
   const dismiss = useCallback(() => {
+    window.cancelAnimationFrame(menuOpenFrame.current);
+    menuOpenFrame.current = 0;
     menuGesture.current = null;
     setMenuDrag(null);
     setMenuOpen(false);
@@ -114,13 +116,26 @@ export default function LuxuryNavbar() {
     return () => context.revert();
   }, [menuOpen]);
 
+  useEffect(() => () => window.cancelAnimationFrame(menuOpenFrame.current), []);
+
   function openMenu(event: React.MouseEvent<HTMLButtonElement>) {
     lastTriggerRef.current = event.currentTarget;
-    setHasMenuDragged(false);
     setSearchOpen(false);
     setQuery("");
     setMenuMounted(true);
-    setMenuOpen(true);
+    if (!window.matchMedia(FERTINI_TOUCH_MENU).matches || menuMounted) {
+      setMenuOpen(true);
+      return;
+    }
+    // Paint the mounted, closed styles first. A single CSS transition then
+    // handles entering, reversing during entry, and the complete exit.
+    window.cancelAnimationFrame(menuOpenFrame.current);
+    menuOpenFrame.current = window.requestAnimationFrame(() => {
+      menuOpenFrame.current = window.requestAnimationFrame(() => {
+        menuOpenFrame.current = 0;
+        setMenuOpen(true);
+      });
+    });
   }
   useEffect(() => {
     if (!menuOpen || !window.matchMedia(FERTINI_TOUCH_MENU).matches) return;
@@ -145,7 +160,6 @@ export default function LuxuryNavbar() {
       if (intent !== "drag") return;
       gesture.dragging = true;
       event.currentTarget.setPointerCapture(event.pointerId);
-      setHasMenuDragged(true);
     }
     const width = menuPanelRef.current?.offsetWidth || Math.min(window.innerWidth, 472);
     setMenuDrag(menuProgress(dx, width, gesture.open));
@@ -183,7 +197,9 @@ export default function LuxuryNavbar() {
     return ()=>window.clearTimeout(timeout);
   },[searchMounted,searchOpen]);
   function openSearch(event: React.MouseEvent<HTMLButtonElement>) {
-    lastTriggerRef.current = menuOpen ? menuTriggerRef.current : event.currentTarget;
+    window.cancelAnimationFrame(menuOpenFrame.current);
+    menuOpenFrame.current = 0;
+    lastTriggerRef.current = event.currentTarget;
     setMenuOpen(false);
     setMenuMounted(false);
     setSearchMounted(true);
@@ -226,7 +242,7 @@ export default function LuxuryNavbar() {
         onLostPointerCapture={event => { if (event.target === event.currentTarget) finishMenuGesture(event, true); }} />}
       {(menuMounted || menuDrag !== null) && (
         <div id="maison-menu"
-          className={"maison-overlay maison-active-overlay maison-overlay--menu"+(menuOpen?" is-open":" is-closing")+(hasMenuDragged?" has-dragged":"")+(menuDrag !== null?" is-dragging":"")}
+          className={"maison-overlay maison-active-overlay maison-overlay--menu"+(menuOpen?" is-open":" is-closing")+(menuDrag !== null?" is-dragging":"")}
           style={menuDrag !== null ? { "--fertini-menu-progress": menuDrag } as CSSProperties : undefined}
           role="dialog" aria-modal={menuOpen} aria-hidden={!menuOpen} inert={!menuOpen} aria-label="منوی فروشگاه">
           <button type="button" className="maison-overlay__backdrop" tabIndex={-1} aria-label="بستن منو" onClick={closeMenu}/>
@@ -253,10 +269,6 @@ export default function LuxuryNavbar() {
                 </Link>
               ))}
             </nav>
-            <div className="fertini-menu-dock">
-              <button type="button" onClick={openSearch} aria-label="جستجوی عطرها"><Search size={22} strokeWidth={1.5}/></button>
-              <Link href="/account" onClick={dismiss} aria-label="حساب کاربری"><UserRound size={22} strokeWidth={1.5}/></Link>
-            </div>
             <p className="maison-menu__foot" lang="en" dir="ltr">A QUIET STUDY OF SCENT — FERTINI 2026</p>
           </div>
         </div>

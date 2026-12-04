@@ -1,5 +1,5 @@
 /* FERTINI touch drawer: the desktop layout and animations remain unchanged. */
-.fertini-menu-edge,.fertini-menu-entry-icon,.fertini-menu-dock{display:none}
+.fertini-menu-edge,.fertini-menu-entry-icon{display:none}
 @media (max-width:1440px) and (hover:none) and (pointer:coarse){
   .maison-header__navigation{display:none}
   .maison-menu-trigger{display:inline-grid}
@@ -9,39 +9,50 @@
     width:22px;touch-action:pan-y;
   }
 
-  .maison-overlay--menu{--fertini-menu-rest:0}
+  .maison-overlay--menu{
+    --fertini-menu-rest:0;
+    --fertini-menu-phase:var(--fertini-menu-progress,var(--fertini-menu-rest));
+  }
   .maison-overlay--menu.is-open{--fertini-menu-rest:1}
+  /* Keep the blur anchored to the viewport. Only the transparent contents
+     travel, so the moving edge can never split the image into two regions. */
   .maison-overlay--menu .maison-overlay__backdrop{
-    background:rgba(5,7,6,.28);-webkit-backdrop-filter:none;backdrop-filter:none;
-    opacity:var(--fertini-menu-progress,var(--fertini-menu-rest));
-    transition:opacity .32s ease;animation:none!important;
+    position:absolute;inset:0;width:100%;height:100%;
+    background:
+      radial-gradient(ellipse at 85% 40%,rgba(13,17,14,.32),transparent 74%),
+      rgba(5,7,6,.68);
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+    opacity:calc(var(--fertini-menu-phase) * (1.7 - .7 * var(--fertini-menu-phase)));
+    transition:opacity .46s cubic-bezier(.24,.58,.3,1);animation:none!important;
+  }
+  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+    .maison-overlay--menu .maison-overlay__backdrop{
+      -webkit-backdrop-filter:blur(19px) saturate(.9);backdrop-filter:blur(19px) saturate(.9);
+      background:
+        radial-gradient(ellipse at 85% 40%,rgba(13,17,14,.24),transparent 74%),
+        rgba(5,7,6,.53);
+    }
+    .fertini-legacy-device .maison-overlay--menu .maison-overlay__backdrop{
+      -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+      background:rgba(5,7,6,.68);
+    }
   }
   .maison-overlay--menu .maison-menu{
     width:min(100%,472px);height:100%;min-height:0;
     padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) 22px;
-    background:linear-gradient(155deg,rgba(26,30,27,.91),rgba(7,9,8,.95) 76%)!important;
+    background:transparent!important;
     color:#fff;box-shadow:none;border:0;
     overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
-    transform:translateX(calc((1 - var(--fertini-menu-progress,var(--fertini-menu-rest))) * 100%));
-    transition:transform .34s cubic-bezier(.22,.74,.24,1);
+    opacity:var(--fertini-menu-phase);
+    filter:blur(calc((1 - var(--fertini-menu-phase)) * 7px));
+    transform:translateX(calc((1 - var(--fertini-menu-phase)) * 34%));
+    transition:transform .42s cubic-bezier(.24,.58,.3,1), opacity .38s ease, filter .42s ease;
     -webkit-backdrop-filter:none;backdrop-filter:none;animation:none!important;
   }
-  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-    .maison-overlay--menu .maison-menu{
-      background:linear-gradient(155deg,rgba(18,21,19,.49),rgba(5,7,6,.62) 77%)!important;
-      -webkit-backdrop-filter:blur(20px) saturate(.88);backdrop-filter:blur(20px) saturate(.88);
-    }
-    .fertini-legacy-device .maison-overlay--menu .maison-menu{
-      background:linear-gradient(155deg,rgba(18,21,19,.74),rgba(5,7,6,.83) 77%)!important;
-      -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
-    }
-  }
-  .maison-overlay--menu.is-open:not(.has-dragged) .maison-menu{animation:fertini-glass-in .34s cubic-bezier(.22,.74,.24,1) both!important}
-  .maison-overlay--menu.is-open:not(.has-dragged) .maison-overlay__backdrop{animation:fertini-glass-fade .32s ease both!important}
   .maison-overlay--menu.is-dragging .maison-menu,.maison-overlay--menu.is-dragging .maison-overlay__backdrop{transition:none!important}
   .maison-overlay--menu .maison-menu__head{justify-content:space-between;margin-bottom:clamp(28px,6vh,68px)}
   .maison-overlay--menu .maison-menu__head .maison-overline{color:#f3f5f2;font-size:12px}
-  .maison-overlay--menu .maison-menu__head .maison-icon-button,.maison-overlay--menu .fertini-menu-dock :is(button,a){
+  .maison-overlay--menu .maison-menu__head .maison-icon-button{
     display:grid;place-items:center;min-width:44px;min-height:44px;color:#fff;border-radius:999px;
   }
   .maison-overlay--menu .maison-menu__head .maison-icon-button{background:#ffffff13;border:1px solid #ffffff21}
@@ -54,16 +65,10 @@
   .maison-overlay--menu .maison-menu__number,.maison-overlay--menu .maison-menu__text small,.maison-overlay--menu .maison-menu__foot{display:none}
   .maison-overlay--menu .fertini-menu-entry-icon{display:block;color:#fff}
   .maison-overlay--menu .maison-menu__text{font-size:clamp(18px,4vw,25px);font-weight:500;line-height:1.55}
-  .maison-overlay--menu .fertini-menu-dock{
-    display:flex;align-items:center;align-self:flex-end;margin-top:auto;position:sticky;bottom:0;
-    border:1px solid #ffffff27;border-radius:999px;background:rgba(33,38,34,.84);
-    box-shadow:0 12px 30px #0005;padding:3px;gap:4px;
-  }
   .maison-overlay--menu .maison-menu :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:3px}
   @media (max-height:465px){
     .maison-overlay--menu .maison-menu__head{margin-bottom:12px}
     .maison-overlay--menu .maison-menu-entry{min-height:48px!important}
-    .maison-overlay--menu .fertini-menu-dock{position:static}
   }
   @media (prefers-reduced-motion:reduce){
     .maison-overlay--menu .maison-menu,.maison-overlay--menu .maison-overlay__backdrop{
@@ -71,5 +76,3 @@
     }
   }
 }
-@keyframes fertini-glass-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
-@keyframes fertini-glass-fade{from{opacity:0}to{opacity:1}}
