@@ -10,10 +10,13 @@ const notifications=read("app/api/v1/notifications/stream/route.ts");
 const content=read("app/admin/(panel)/content/page.tsx");
 const migration=read("database/migrations/002_storefront_content.sql");
 const notificationsMigration=read("database/migrations/003_admin_notifications.sql");
-for(const route of ["content","products","categories","orders","seo"]){
- assert.match(sidebar,new RegExp("/admin/"+route));
+// These are active panel sections; retired redirect-only routes stay off the menu.
+for(const route of ["dashboard","orders","payments","shipping","coupons","products","categories",
+ "scent-families","content","campaigns","music","seo","sliders","support","customers","reviews","faq"]){
+ assert.ok(sidebar.includes(`"/admin/${route}"`),`Missing admin menu link: ${route}`);
+ assert.ok(existsSync(`app/admin/(panel)/${route}/page.tsx`),`Missing admin page: ${route}`);
 }
-assert.doesNotMatch(sidebar,/\/admin\/(brands|media|sliders|database|payments)/);
+assert.doesNotMatch(sidebar,/\/admin\/(brands|media|database)\b/);
 assert.match(read("app/admin/(panel)/seo/page.tsx"),/SeoStudio/);
 assert.match(read("app/api/v1/admin/seo/route.ts"),/requireAdmin/);
 assert.match(read("app/robots.ts"),/indexSite/);
