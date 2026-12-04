@@ -1,5 +1,5 @@
 /* FERTINI touch drawer: the desktop layout and animations remain unchanged. */
-.fertini-menu-edge,.fertini-menu-entry-icon{display:none}
+.fertini-menu-edge,.fertini-menu-entry-icon,.fertini-menu-bottom-dismiss{display:none}
 @media (max-width:1440px) and (hover:none) and (pointer:coarse){
   .maison-header__navigation{display:none}
   .maison-menu-trigger{display:inline-grid}
@@ -65,6 +65,10 @@
   .maison-overlay--menu .maison-menu__number,.maison-overlay--menu .maison-menu__text small,.maison-overlay--menu .maison-menu__foot{display:none}
   .maison-overlay--menu .fertini-menu-entry-icon{display:block;color:#fff}
   .maison-overlay--menu .maison-menu__text{font-size:clamp(18px,4vw,25px);font-weight:500;line-height:1.55}
+  .maison-overlay--menu .fertini-menu-bottom-dismiss{
+    display:block;flex:1 0 44px;width:100%;margin:0;padding:0;border:0;background:transparent;
+    cursor:default;touch-action:pan-y;-webkit-tap-highlight-color:transparent;
+  }
   .maison-overlay--menu .maison-menu :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:3px}
   @media (max-height:465px){
     .maison-overlay--menu .maison-menu__head{margin-bottom:12px}

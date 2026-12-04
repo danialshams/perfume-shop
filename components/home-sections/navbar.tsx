@@ -269,6 +269,7 @@ export default function LuxuryNavbar() {
                 </Link>
               ))}
             </nav>
+            <button type="button" className="fertini-menu-bottom-dismiss" tabIndex={-1} aria-label="بستن منو" onClick={closeMenu}/>
             <p className="maison-menu__foot" lang="en" dir="ltr">A QUIET STUDY OF SCENT — FERTINI 2026</p>
           </div>
         </div>
