@@ -33,7 +33,13 @@ try{
  assert.ok(html.includes("FERTINI"),"Homepage should display showroom branding");
  const title=html.match(/<title>([^<]*)<\/title>/i)?.[1]||"";
  assert.ok(!title.includes("487910412"),"Obsolete eNamad code must not remain in homepage title");
- assert.doesNotMatch(html,/<meta[^>]*name=["']enamad["']/i,"Obsolete eNamad meta tag must be removed");
+ assert.equal(title,"124886476","Temporary eNamad homepage title must match current ownership token");
+ const currentVerification=await read("/124886476.txt");
+ assert.equal(currentVerification.status,200,"Current eNamad ownership file must be publicly available");
+ assert.equal(await currentVerification.text(),"","eNamad ownership file must be empty");
+ const head=html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1]||"";
+ assert.match(head,/<meta\s+name=["']enamad["']\s+content=["']124886476["']\s*\/?\s*>/i,"Current eNamad meta tag must appear in the HTML head");
+ assert.doesNotMatch(html,/<meta[^>]*name=["']enamad["'][^>]*content=["']487910412["']/i,"Obsolete eNamad meta tag must stay removed");
  const products=await read("/api/v1/products?limit=20&page=1");
  assert.equal(products.status,200,"Public product API failed: "+products.status);
  const catalog=await products.json();
