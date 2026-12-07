@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata():Promise<Metadata>{
  const config=await currentSeo();
- return seoMetadata(config,"/",{title:config.homepageTitle,description:config.homepageDescription});
+ const metadata=seoMetadata(config,"/",{title:config.homepageTitle,description:config.homepageDescription});
+ // Temporary eNAMAD ownership verification; revert this title after approval.
+ return {...metadata,title:{absolute:"124886476"}};
 }
 
 export default async function Page() {
