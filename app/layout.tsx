@@ -43,6 +43,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const music=(await readSiteContent().catch(()=>DEFAULT_SITE_CONTENT)).music;
   return <html lang="fa" dir="rtl" className="h-full antialiased">
     <head>
+      <meta name="enamad" content="124886476" />
       <link rel="preconnect" href="https://fertiniperfume.com" crossOrigin="anonymous"/>
       <script dangerouslySetInnerHTML={{__html:"try{var ua=navigator.userAgent;var legacy=/iP(?:hone|ad|od)/.test(ua)&&/OS (?:[0-9]|1[0-5])_/.test(ua);if(legacy)document.documentElement.classList.add('fertini-legacy-device','fertini-intro-seen');if(sessionStorage.getItem('fertini:intro:seen:v3')==='1')document.documentElement.classList.add('fertini-intro-seen')}catch(e){}"}} />
     </head>
