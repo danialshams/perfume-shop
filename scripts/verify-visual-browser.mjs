@@ -139,11 +139,11 @@ async function pageScreenshot({name,url,width,height,mobile,assertHome}){
     heroImageLoaded:!!img?.complete&&Number(img?.naturalWidth)>50,
     heroMediaUnavailable:!!document.querySelector(".fertini-hero__image.is-active .fertini-v5-photo-unavailable"),
     heroTitleOpacity:title?Number(getComputedStyle(title).opacity):null,
-    cardNameLeftOfPrice:!!name&&!!price&&name.getBoundingClientRect().right<=price.getBoundingClientRect().left+3,
+    cardNameRightOfPrice:!!name&&!!price&&name.getBoundingClientRect().left>=price.getBoundingClientRect().right-3,
     cardLayoutIsPhysicalGrid:card?.querySelector(".fertini-v5-card__details")?
       getComputedStyle(card.querySelector(".fertini-v5-card__details")).display==="grid":false,
-    latestNameLeftOfPrice:!!latestName&&!!latestPrice&&
-      latestName.getBoundingClientRect().right<=latestPrice.getBoundingClientRect().left+3,
+    latestNameRightOfPrice:!!latestName&&!!latestPrice&&
+      latestName.getBoundingClientRect().left>=latestPrice.getBoundingClientRect().right-3,
     cardSubtitleBelowName:!!name&&!!subtitle&&subtitle.getBoundingClientRect().top>=name.getBoundingClientRect().bottom-4,
     cardMaskedLines:card?.querySelectorAll("[data-fertini-caption-line]").length||0,
     headerFound:!!document.querySelector("header"),
@@ -179,8 +179,8 @@ async function pageScreenshot({name,url,width,height,mobile,assertHome}){
    if(state.failedImageCount>0)throw Error(name+" has failed visible media: "+JSON.stringify(state));
    if(state.optimizedImageCount>0)throw Error(name+" is still dependent on cPanel /_next/image: "+JSON.stringify(state));
    if(state.familyCaptionCount<3)throw Error(name+" scent families must have captions inside photos: "+JSON.stringify(state));
-   if(!state.cardNameLeftOfPrice||!state.latestNameLeftOfPrice||!state.cardLayoutIsPhysicalGrid||!state.cardSubtitleBelowName||state.cardMaskedLines<3)
-     throw Error(name+" perfume name, right-hand price or subordinate scent label misaligned: "+JSON.stringify(state));
+   if(!state.cardNameRightOfPrice||!state.latestNameRightOfPrice||!state.cardLayoutIsPhysicalGrid||!state.cardSubtitleBelowName||state.cardMaskedLines<3)
+     throw Error(name+" perfume name, left-hand price or subordinate scent label misaligned: "+JSON.stringify(state));
    if(state.familyFailedFallbacks>0)throw Error(name+" repeats the low-quality woody fallback: "+JSON.stringify(state));
    if(state.heroHasCopy)throw Error(name+" should have a pure full-image hero");
    if(state.width<600&&state.heroImageLoaded){
@@ -503,9 +503,10 @@ async function validateHomepageIntroOnce(){
     let previouslyVisible=false;
     const trace=window.__fertiniIntroTrace={
       starts:0,completions:0,samples:0,mounts:0,timestamps:[],
-      lineDoneAt:null,firstShineAt:null,shinePasses:0,ghostWordSeen:false,lightAboveLetters:false
+      lineDoneAt:null,firstShineAt:null,shinePasses:0,ghostWordSeen:false,glyphOnlyHighlight:false,glyphsAnimated:0,backwardMovement:false
     };
     let previouslyMounted=false,wasShining=false;
+     const lastPositions=new Map(),animatedGlyphs=new Set();
     const inspect=()=>{
       const el=document.querySelector(".maison-intro__brand");
       const mounted=!!el;
@@ -528,16 +529,28 @@ async function validateHomepageIntroOnce(){
           trace.lineDoneAt=performance.now();
       }
       const shine=document.querySelector(".maison-intro__shine");
-      if(shine?.textContent?.trim())trace.ghostWordSeen=true;
-      const shining=!!shine&&getComputedStyle(shine).display!=="none"&&Number(getComputedStyle(shine).opacity)>.20;
-      if(shining&&el){
-        const letter=el.querySelector("[data-intro-letter]");
-        const lightLayer=Number(getComputedStyle(shine).zIndex)||0;
-        const glyphLayer=Number(getComputedStyle(letter||el).zIndex)||0;
-        if(lightLayer>glyphLayer && getComputedStyle(shine).mixBlendMode==="screen")
-          trace.lightAboveLetters=true;
-      }
-      if(shining&&!wasShining){
+     if(shine)trace.ghostWordSeen=true;
+     let shining=false;
+     const letters=[...(el?.querySelectorAll("[data-intro-letter]")||[])];
+     if(visible&&letters.length===7){
+       trace.glyphOnlyHighlight=letters.every(letter=>{
+         const css=getComputedStyle(letter);
+         return css.backgroundClip==="text"&&css.backgroundRepeat==="no-repeat"&&css.backgroundImage.includes("linear-gradient");
+       });
+       letters.forEach((letter,index)=>{
+         const css=getComputedStyle(letter);
+         const position=parseFloat(css.backgroundPositionX);
+         if(!Number.isFinite(position))return;
+         if(lastPositions.has(index)&&position>lastPositions.get(index)+1)trace.backwardMovement=true;
+         lastPositions.set(index,position);
+         if(position<99&&position>1&&Number(css.opacity)>.8){
+           shining=true;
+           animatedGlyphs.add(index);
+         }
+       });
+       trace.glyphsAnimated=animatedGlyphs.size;
+     }
+     if(shining&&!wasShining){
         trace.shinePasses++;
         if(!trace.firstShineAt)trace.firstShineAt=performance.now();
       }
@@ -564,13 +577,15 @@ async function validateHomepageIntroOnce(){
     firstShineAt:window.__fertiniIntroTrace.firstShineAt,
     shinePasses:window.__fertiniIntroTrace.shinePasses,
     ghostWordSeen:window.__fertiniIntroTrace.ghostWordSeen,
-    lightAboveLetters:window.__fertiniIntroTrace.lightAboveLetters,
+    glyphOnlyHighlight:window.__fertiniIntroTrace.glyphOnlyHighlight,
+     glyphsAnimated:window.__fertiniIntroTrace.glyphsAnimated,
+     backwardMovement:window.__fertiniIntroTrace.backwardMovement,
     started:sessionStorage.getItem("fertini:intro:started:v4")
   })`);
   if(!introTrace || introTrace.starts!==1 || introTrace.completions!==1 ||
       introTrace.started!=="1" || !introTrace.lineDoneAt ||
-      !(introTrace.firstShineAt>introTrace.lineDoneAt) || introTrace.shinePasses!==1 || introTrace.ghostWordSeen || !introTrace.lightAboveLetters)
-   throw Error("Cold-load intro flashed or restarted more than once: "+JSON.stringify(introTrace));
+      !(introTrace.firstShineAt>introTrace.lineDoneAt) || introTrace.shinePasses!==1 || introTrace.ghostWordSeen || !introTrace.glyphOnlyHighlight || introTrace.glyphsAnimated!==7 || introTrace.backwardMovement)
+   throw Error("Cold-load intro sequence or single glyph highlight failed: "+JSON.stringify(introTrace));
   process.stdout.write("COLD START INTRO TRACE "+JSON.stringify(introTrace)+"\\n");
   // The decision dialog must come AFTER the first intro and must never
   // autoplay audio. Decline, then verify scroll is restored and the choice
