@@ -166,7 +166,11 @@ assert.match(product, /<CinematicFooter/);
 assert.match(card, /تومان/);
 assert.match(nav, /maison-menu-entry/);
 assert.match(nav, /useProductSearch/);
-assert.match(nav, /aria-modal="true"/);
+// Dialogs are modal only while open, and are hidden/inert while exiting.
+assert.match(nav,/role="dialog" aria-modal=\{menuOpen\} aria-hidden=\{!menuOpen\} inert=\{!menuOpen\}/);
+assert.match(nav,/role="dialog" aria-modal=\{searchOpen\} aria-hidden=\{!searchOpen\} inert=\{!searchOpen\}/);
+assert.match(nav,/maison-active-overlay:not\(\[inert\]\)/);
+assert.match(nav,/event\.key === "Tab"/);
 assert.match(app, /prefers-reduced-motion/);
 assert.match(app, /@media\(max-width:600px\)/);
 assert.ok(existsSync("app/robots.ts") && existsSync("app/sitemap.ts"));
