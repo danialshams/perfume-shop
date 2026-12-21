@@ -282,6 +282,11 @@ async function handleSuccessfulPayment(
     throw new Error("BALE_PAYMENT_RECORD_NOT_FOUND");
   }
 
+  // Bale may retry delivery. Once both records are paid, treat the duplicate as successful.
+  if (record.payment.status === "SUCCESS" && record.order.payment_status === "PAID") {
+    return;
+  }
+
   const paymentMetadata = parsePaymentMetadata(record.payment.payload);
   const expectedAmount = tomanToRial(Number(record.order.total_amount));
   if (
@@ -342,6 +347,7 @@ async function handleSuccessfulPayment(
 
     const paidAt = new Date().toISOString().slice(0, 19).replace("T", " ");
     const paymentPayload = JSON.stringify({
+      ...paymentMetadata,
       source: "bale_webhook",
       currency: paymentData.currency,
       total_amount: paymentData.total_amount,
