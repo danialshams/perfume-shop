@@ -237,7 +237,7 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
       record.payment.status === "PENDING" &&
       record.order.payment_status === "UNPAID" &&
       record.order.status === "PENDING_PAYMENT" &&
-      !isOrderExpired(record.order.created_at) &&
+      !Boolean(record.order.is_expired) &&
       record.payment.payment_intent_id === record.order.payment_intent_id &&
       query.currency === "IRR" &&
       Number.isSafeInteger(query.total_amount) &&
@@ -296,7 +296,7 @@ async function handleSuccessfulPayment(
     record.payment.status !== "PENDING" ||
     record.order.payment_status !== "UNPAID" ||
     record.order.status !== "PENDING_PAYMENT" ||
-    isOrderExpired(record.order.created_at)
+    Boolean(record.order.is_expired)
   ) {
     throw new Error("BALE_SUCCESSFUL_PAYMENT_VALIDATION_FAILED");
   }
@@ -309,7 +309,8 @@ async function handleSuccessfulPayment(
 
     const [lockedOrders] = await connection.execute<OrderRow[]>(
       `
-      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
+      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at,
+             (created_at < NOW() - INTERVAL '60 minutes') AS is_expired
       FROM orders
       WHERE id = ?
       FOR UPDATE
@@ -339,6 +340,7 @@ async function handleSuccessfulPayment(
       order.payment_status !== "UNPAID" ||
       order.status !== "PENDING_PAYMENT" ||
       payment.payment_intent_id !== order.payment_intent_id ||
+      Boolean(order.is_expired) ||
       tomanToRial(Number(order.total_amount)) !== paymentData.total_amount ||
       Number(payment.amount) !== Number(order.total_amount)
     ) {
