@@ -75,8 +75,12 @@ function parsePaymentMetadata(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function toTimestamp(value: string | Date): number {
+  return value instanceof Date ? value.getTime() : new Date(value).getTime();
+}
+
 function isOrderExpired(createdAt: string | Date): boolean {
-  const timestamp = new Date(createdAt).getTime();
+  const timestamp = toTimestamp(createdAt);
   return !Number.isFinite(timestamp) || timestamp < Date.now() - 60 * 60 * 1000;
 }
 
@@ -542,7 +546,7 @@ export async function GET(
 
         const hasRecentPaymentActivity = paymentRows.some((payment) => {
           if (payment.status !== "PENDING") return false;
-          const updatedAt = new Date(payment.updated_at).getTime();
+          const updatedAt = toTimestamp(payment.updated_at);
           return Number.isFinite(updatedAt) && updatedAt > Date.now() - 10 * 60 * 1000;
         });
 
