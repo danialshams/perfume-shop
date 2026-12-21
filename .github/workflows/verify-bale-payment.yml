@@ -24,6 +24,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
+      - name: Test Bale payment helpers
+        run: npm run test:bale
+      - name: Run existing engagement tests
+        run: npm run test:engagement
       - name: Build production app
         env:
           NODE_ENV: production
