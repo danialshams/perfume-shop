@@ -1,0 +1,351 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import type { RowDataPacket } from "mysql2/promise";
+
+import { db } from "@/lib/db";
+import { adminNotificationRepository } from "@/server/repositories/admin-notification.repository";
+import { paymentRepository } from "@/server/repositories/payment.repository";
+import {
+  answerBalePreCheckout,
+  getBalePaymentConfig,
+  sendBaleInvoice,
+  sendBaleMessage,
+  tomanToRial,
+} from "@/server/services/bale-payment.service";
+
+export const runtime = "nodejs";
+
+type RouteContext = {
+  params: Promise<{ secret: string }>;
+};
+
+type BaleSuccessfulPayment = {
+  currency?: string;
+  total_amount?: number;
+  invoice_payload?: string;
+  telegram_payment_charge_id?: string;
+  provider_payment_charge_id?: string;
+};
+
+type BaleMessage = {
+  chat?: { id?: number | string; type?: string };
+  text?: string;
+  successful_payment?: BaleSuccessfulPayment;
+};
+
+type BalePreCheckoutQuery = {
+  id?: string;
+  currency?: string;
+  total_amount?: number;
+  invoice_payload?: string;
+};
+
+type BaleUpdate = {
+  update_id?: number;
+  message?: BaleMessage;
+  pre_checkout_query?: BalePreCheckoutQuery;
+};
+
+type OrderRow = RowDataPacket & {
+  id: number;
+  cart_id: string | null;
+  order_number: string;
+  customer_name: string | null;
+  total_amount: number | string;
+  payment_status: string;
+  status: string;
+};
+
+function matchesSecret(received: string, expected: string): boolean {
+  const receivedBuffer = Buffer.from(received);
+  const expectedBuffer = Buffer.from(expected);
+  return (
+    receivedBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(receivedBuffer, expectedBuffer)
+  );
+}
+
+async function findPaymentAndOrder(payload: string) {
+  const payment = await paymentRepository.findByAuthority(payload);
+  if (!payment || payment.provider !== "bale_wallet") return null;
+
+  const [orders] = await db.execute<OrderRow[]>(
+    `
+    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status
+    FROM orders
+    WHERE id = ?
+    LIMIT 1
+    `,
+    [payment.order_id],
+  );
+
+  const order = orders[0];
+  if (!order) return null;
+
+  return { payment, order };
+}
+
+async function handleStartMessage(message: BaleMessage) {
+  if (message.chat?.type !== "private" || !message.chat.id || !message.text) {
+    return;
+  }
+
+  const match = message.text.trim().match(/^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{16,128})$/);
+  if (!match) return;
+
+  const payload = match[1];
+  const record = await findPaymentAndOrder(payload);
+
+  if (
+    !record ||
+    record.payment.status !== "PENDING" ||
+    record.order.payment_status === "PAID"
+  ) {
+    await sendBaleMessage(
+      message.chat.id,
+      "لینک پرداخت معتبر نیست یا این سفارش قبلاً پرداخت شده است. برای دریافت لینک تازه، از فروشگاه فرتینی اقدام کنید.",
+    );
+    return;
+  }
+
+  const amountRial = tomanToRial(Number(record.order.total_amount));
+
+  if (Number(record.payment.amount) !== Number(record.order.total_amount)) {
+    throw new Error("BALE_ORDER_AMOUNT_MISMATCH");
+  }
+
+  await sendBaleInvoice({
+    chatId: message.chat.id,
+    orderNumber: record.order.order_number,
+    amountRial,
+    payload,
+  });
+}
+
+async function handlePreCheckout(query: BalePreCheckoutQuery) {
+  if (!query.id) return;
+
+  const payload = query.invoice_payload || "";
+  const record = payload ? await findPaymentAndOrder(payload) : null;
+  const expectedAmount = record
+    ? tomanToRial(Number(record.order.total_amount))
+    : null;
+
+  const valid = Boolean(
+    record &&
+      record.payment.status === "PENDING" &&
+      record.order.payment_status !== "PAID" &&
+      record.payment.payment_intent_id === record.order.payment_intent_id &&
+      query.currency === "IRR" &&
+      Number.isSafeInteger(query.total_amount) &&
+      query.total_amount === expectedAmount &&
+      Number(record.payment.amount) === Number(record.order.total_amount),
+  );
+
+  await answerBalePreCheckout({
+    queryId: query.id,
+    ok: valid,
+    errorMessage: "مبلغ یا وضعیت سفارش با اطلاعات فروشگاه مطابقت ندارد. لطفاً از فروشگاه فرتینی دوباره اقدام کنید.",
+  });
+}
+
+async function handleSuccessfulPayment(
+  paymentData: BaleSuccessfulPayment,
+  chatId?: number | string,
+) {
+  const payload = paymentData.invoice_payload || "";
+  const record = payload ? await findPaymentAndOrder(payload) : null;
+
+  if (!record) {
+    throw new Error("BALE_PAYMENT_RECORD_NOT_FOUND");
+  }
+
+  const expectedAmount = tomanToRial(Number(record.order.total_amount));
+  if (
+    paymentData.currency !== "IRR" ||
+    paymentData.total_amount !== expectedAmount ||
+    Number(record.payment.amount) !== Number(record.order.total_amount) ||
+    record.payment.payment_intent_id !== record.order.payment_intent_id ||
+    !paymentData.telegram_payment_charge_id
+  ) {
+    throw new Error("BALE_SUCCESSFUL_PAYMENT_VALIDATION_FAILED");
+  }
+
+  const connection = await db.getConnection();
+  let orderNumber = record.order.order_number;
+
+  try {
+    await connection.beginTransaction();
+
+    const [lockedOrders] = await connection.execute<OrderRow[]>(
+      `
+      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status
+      FROM orders
+      WHERE id = ?
+      FOR UPDATE
+      `,
+      [record.payment.order_id],
+    );
+
+    const [lockedPayments] = await connection.execute<RowDataPacket[]>(
+      "SELECT id, provider, status, amount, payment_intent_id FROM payments WHERE id = ? FOR UPDATE",
+      [record.payment.id],
+    );
+
+    const order = lockedOrders[0];
+    const payment = lockedPayments[0];
+
+    if (!order || !payment || payment.provider !== "bale_wallet") {
+      throw new Error("BALE_PAYMENT_RECORD_NOT_FOUND");
+    }
+
+    if (order.payment_status === "PAID" || payment.status === "SUCCESS") {
+      await connection.commit();
+      return;
+    }
+
+    if (
+      payment.status !== "PENDING" ||
+      order.payment_status !== "UNPAID" ||
+      payment.payment_intent_id !== order.payment_intent_id ||
+      tomanToRial(Number(order.total_amount)) !== paymentData.total_amount ||
+      Number(payment.amount) !== Number(order.total_amount)
+    ) {
+      throw new Error("BALE_PAYMENT_STATE_MISMATCH");
+    }
+
+    const paidAt = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const paymentPayload = JSON.stringify({
+      source: "bale_webhook",
+      currency: paymentData.currency,
+      total_amount: paymentData.total_amount,
+      invoice_payload: payload,
+    });
+
+    await connection.execute(
+      `
+      UPDATE payments
+      SET status = 'SUCCESS',
+          ref_id = ?,
+          transaction_id = ?,
+          payload = ?,
+          raw_response = ?,
+          paid_at = ?,
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [
+        paymentData.provider_payment_charge_id ?? null,
+        paymentData.telegram_payment_charge_id,
+        paymentPayload,
+        paymentPayload,
+        paidAt,
+        record.payment.id,
+      ],
+    );
+
+    await connection.execute(
+      `
+      UPDATE orders
+      SET payment_status = 'PAID',
+          status = 'PAID',
+          paid_at = NOW(),
+          updated_at = NOW()
+      WHERE id = ?
+      `,
+      [record.payment.order_id],
+    );
+
+    if (order.cart_id) {
+      await connection.execute(
+        "DELETE FROM cart_items WHERE cart_id = ?",
+        [order.cart_id],
+      );
+
+      await connection.execute(
+        "UPDATE carts SET status = 'ORDERED', updated_at = NOW() WHERE id = ?",
+        [order.cart_id],
+      );
+    }
+
+    orderNumber = order.order_number;
+
+    await adminNotificationRepository.create(
+      {
+        type: "payment_success",
+        title: "پرداخت سفارش تأیید شد",
+        message: "سفارش " + order.order_number +
+          (order.customer_name ? " برای " + order.customer_name : "") +
+          " با کیف پول بله پرداخت شد.",
+        entity_type: "order",
+        entity_id: record.payment.order_id,
+      },
+      connection,
+    );
+
+    await connection.commit();
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error("Bale payment rollback failed:", rollbackError);
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
+
+  if (chatId) {
+    try {
+      await sendBaleMessage(
+        chatId,
+        `پرداخت سفارش ${orderNumber} با موفقیت تأیید شد. از خرید شما از فرتینی سپاسگزاریم.`,
+      );
+    } catch (error) {
+      console.error("Bale payment confirmation message failed:", error);
+    }
+  }
+}
+
+export async function POST(
+  request: NextRequest,
+  context: RouteContext,
+) {
+  const config = getBalePaymentConfig();
+  if (!config) {
+    return NextResponse.json({ ok: false }, { status: 503 });
+  }
+
+  const { secret } = await context.params;
+  if (!matchesSecret(secret, config.webhookSecret)) {
+    return NextResponse.json({ ok: false }, { status: 404 });
+  }
+
+  let update: BaleUpdate;
+  try {
+    update = (await request.json()) as BaleUpdate;
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 400 });
+  }
+
+  try {
+    if (update.pre_checkout_query) {
+      await handlePreCheckout(update.pre_checkout_query);
+    } else if (update.message?.successful_payment) {
+      await handleSuccessfulPayment(
+        update.message.successful_payment,
+        update.message.chat?.id,
+      );
+    } else if (update.message) {
+      await handleStartMessage(update.message);
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("Bale webhook processing failed:", {
+      updateId: update.update_id ?? null,
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+}
