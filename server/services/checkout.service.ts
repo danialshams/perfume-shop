@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { getConnection } from "@/lib/db";
 import { checkoutRepository } from "@/server/repositories/checkout.repository";
 import {adminNotificationRepository} from "@/server/repositories/admin-notification.repository";
@@ -288,6 +288,7 @@ class CheckoutService {
       const totalAmount = subtotalAmount - discountAmount + shippingAmount;
 
       const orderNumber = createOrderNumber();
+      const checkoutToken = randomBytes(32).toString("base64url");
 
       const orderId = await checkoutRepository.createOrder(
         {
@@ -320,6 +321,11 @@ class CheckoutService {
           notes: normalizedNotes,
         },
         connection,
+      );
+
+      await connection.execute(
+        "UPDATE orders SET payment_intent_id = ?, payment_method = 'BALE_WALLET', updated_at = NOW() WHERE id = ?",
+        [checkoutToken, orderId],
       );
 
       for (const item of resolvedItems) {
@@ -362,6 +368,7 @@ class CheckoutService {
       return {
         order_id: orderId,
         order_number: orderNumber,
+        checkout_token: checkoutToken,
         customer_id: customerId,
         cart_id: cartId,
 
