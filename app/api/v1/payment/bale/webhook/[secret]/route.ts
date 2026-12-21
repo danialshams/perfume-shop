@@ -463,3 +463,160 @@ export async function POST(
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
+
+type ExpiredOrderCandidate = RowDataPacket & { id: number };
+type PaymentExpiryRow = RowDataPacket & {
+  id: number;
+  status: string;
+  updated_at: string | Date;
+};
+type OrderItemStockRow = RowDataPacket & {
+  variant_id: number | null;
+  quantity: number;
+};
+
+export async function GET(
+  _request: NextRequest,
+  context: RouteContext,
+) {
+  const config = getBalePaymentConfig();
+  if (!config) {
+    return NextResponse.json({ ok: false }, { status: 503 });
+  }
+
+  const { secret } = await context.params;
+  if (!matchesSecret(secret, config.webhookSecret)) {
+    return NextResponse.json({ ok: false }, { status: 404 });
+  }
+
+  try {
+    const [candidates] = await db.execute<ExpiredOrderCandidate[]>(
+      `
+      SELECT id
+      FROM orders
+      WHERE status = 'PENDING_PAYMENT'
+        AND payment_status = 'UNPAID'
+        AND created_at < NOW() - INTERVAL '60 minutes'
+      ORDER BY created_at ASC
+      LIMIT 100
+      `,
+    );
+
+    let expiredCount = 0;
+
+    for (const candidate of candidates) {
+      const connection = await db.getConnection();
+      try {
+        await connection.beginTransaction();
+
+        const [orders] = await connection.execute<OrderRow[]>(
+          `
+          SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
+          FROM orders
+          WHERE id = ?
+          FOR UPDATE
+          `,
+          [candidate.id],
+        );
+        const order = orders[0];
+
+        if (
+          !order ||
+          order.status !== "PENDING_PAYMENT" ||
+          order.payment_status !== "UNPAID" ||
+          !isOrderExpired(order.created_at)
+        ) {
+          await connection.commit();
+          continue;
+        }
+
+        const [paymentRows] = await connection.execute<PaymentExpiryRow[]>(
+          `
+          SELECT id, status, updated_at
+          FROM payments
+          WHERE order_id = ? AND provider = 'bale_wallet'
+          FOR UPDATE
+          `,
+          [order.id],
+        );
+
+        const hasRecentPaymentActivity = paymentRows.some((payment) => {
+          if (payment.status !== "PENDING") return false;
+          const updatedAt = new Date(payment.updated_at).getTime();
+          return Number.isFinite(updatedAt) && updatedAt > Date.now() - 10 * 60 * 1000;
+        });
+
+        if (hasRecentPaymentActivity) {
+          await connection.commit();
+          continue;
+        }
+
+        const [items] = await connection.execute<OrderItemStockRow[]>(
+          "SELECT variant_id, quantity FROM order_items WHERE order_id = ? FOR UPDATE",
+          [order.id],
+        );
+
+        for (const item of items) {
+          if (!item.variant_id || !Number.isSafeInteger(Number(item.quantity))) continue;
+          await connection.execute(
+            "UPDATE product_variants SET stock_qty = stock_qty + ?, updated_at = NOW() WHERE id = ?",
+            [Number(item.quantity), item.variant_id],
+          );
+        }
+
+        await connection.execute(
+          `
+          UPDATE payments
+          SET status = 'FAILED', updated_at = NOW()
+          WHERE order_id = ? AND provider = 'bale_wallet' AND status = 'PENDING'
+          `,
+          [order.id],
+        );
+
+        await connection.execute(
+          `
+          UPDATE orders
+          SET status = 'CANCELLED',
+              payment_status = 'FAILED',
+              cancelled_at = NOW(),
+              updated_at = NOW()
+          WHERE id = ? AND status = 'PENDING_PAYMENT' AND payment_status = 'UNPAID'
+          `,
+          [order.id],
+        );
+
+        await adminNotificationRepository.create(
+          {
+            type: "payment_expired",
+            title: "سفارش پرداخت‌نشده لغو شد",
+            message: "مهلت پرداخت سفارش " + order.order_number +
+              " به پایان رسید و موجودی کالاها آزاد شد.",
+            entity_type: "order",
+            entity_id: order.id,
+          },
+          connection,
+        );
+
+        await connection.commit();
+        expiredCount += 1;
+      } catch (error) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error("Bale expiry rollback failed:", rollbackError);
+        }
+        throw error;
+      } finally {
+        connection.release();
+      }
+    }
+
+    return NextResponse.json({ ok: true, expired: expiredCount });
+  } catch (error) {
+    console.error("Bale unpaid-order expiry failed:", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+    return NextResponse.json({ ok: false }, { status: 500 });
+  }
+}
+
