@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import type { RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 
 import { db } from "@/lib/db";
 import { adminNotificationRepository } from "@/server/repositories/admin-notification.repository";
@@ -56,6 +56,7 @@ type OrderRow = RowDataPacket & {
   total_amount: number | string;
   payment_status: string;
   status: string;
+  created_at: string | Date;
 };
 
 function parsePaymentMetadata(value: unknown): Record<string, unknown> {
@@ -74,6 +75,11 @@ function parsePaymentMetadata(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function isOrderExpired(createdAt: string | Date): boolean {
+  const timestamp = new Date(createdAt).getTime();
+  return !Number.isFinite(timestamp) || timestamp < Date.now() - 60 * 60 * 1000;
+}
+
 function matchesSecret(received: string, expected: string): boolean {
   const receivedBuffer = Buffer.from(received);
   const expectedBuffer = Buffer.from(expected);
@@ -89,7 +95,7 @@ async function findPaymentAndOrder(payload: string) {
 
   const [orders] = await db.execute<OrderRow[]>(
     `
-    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status
+    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
     FROM orders
     WHERE id = ?
     LIMIT 1
@@ -117,7 +123,8 @@ async function handleStartMessage(message: BaleMessage) {
   if (
     !record ||
     record.payment.status !== "PENDING" ||
-    record.order.payment_status === "PAID"
+    record.order.payment_status === "PAID" ||
+    isOrderExpired(record.order.created_at)
   ) {
     await sendBaleMessage(
       message.chat.id,
@@ -222,6 +229,7 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
       String(metadata.bale_payer_id) === String(query.from.id) &&
       record.payment.status === "PENDING" &&
       record.order.payment_status !== "PAID" &&
+      !isOrderExpired(record.order.created_at) &&
       record.payment.payment_intent_id === record.order.payment_intent_id &&
       query.currency === "IRR" &&
       Number.isSafeInteger(query.total_amount) &&
@@ -229,9 +237,22 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
       Number(record.payment.amount) === Number(record.order.total_amount),
   );
 
+  let finalValid = valid;
+  if (finalValid && record) {
+    const nextMetadata = {
+      ...metadata,
+      last_pre_checkout_at: new Date().toISOString(),
+    };
+    const [updated] = await db.execute<ResultSetHeader>(
+      "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ? AND status = 'PENDING'",
+      [JSON.stringify(nextMetadata), record.payment.id],
+    );
+    if (!updated.affectedRows) finalValid = false;
+  }
+
   await answerBalePreCheckout({
     queryId: query.id,
-    ok: valid,
+    ok: finalValid,
     errorMessage: "مبلغ یا وضعیت سفارش با اطلاعات فروشگاه مطابقت ندارد. لطفاً از فروشگاه فرتینی دوباره اقدام کنید.",
   });
 }
@@ -271,7 +292,7 @@ async function handleSuccessfulPayment(
 
     const [lockedOrders] = await connection.execute<OrderRow[]>(
       `
-      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status
+      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
       FROM orders
       WHERE id = ?
       FOR UPDATE
