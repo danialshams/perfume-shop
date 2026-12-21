@@ -135,7 +135,8 @@ async function handleStartMessage(message: BaleMessage) {
   if (
     !record ||
     record.payment.status !== "PENDING" ||
-    record.order.payment_status === "PAID" ||
+    record.order.payment_status !== "UNPAID" ||
+    record.order.status !== "PENDING_PAYMENT" ||
     isOrderExpired(record.order.created_at)
   ) {
     await sendBaleMessage(
@@ -241,7 +242,8 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
       metadata.bale_payer_id &&
       String(metadata.bale_payer_id) === String(query.from.id) &&
       record.payment.status === "PENDING" &&
-      record.order.payment_status !== "PAID" &&
+      record.order.payment_status === "UNPAID" &&
+      record.order.status === "PENDING_PAYMENT" &&
       !isOrderExpired(record.order.created_at) &&
       record.payment.payment_intent_id === record.order.payment_intent_id &&
       query.currency === "IRR" &&
@@ -297,7 +299,11 @@ async function handleSuccessfulPayment(
     paymentData.total_amount !== expectedAmount ||
     Number(record.payment.amount) !== Number(record.order.total_amount) ||
     record.payment.payment_intent_id !== record.order.payment_intent_id ||
-    !paymentData.telegram_payment_charge_id
+    !paymentData.telegram_payment_charge_id ||
+    record.payment.status !== "PENDING" ||
+    record.order.payment_status !== "UNPAID" ||
+    record.order.status !== "PENDING_PAYMENT" ||
+    isOrderExpired(record.order.created_at)
   ) {
     throw new Error("BALE_SUCCESSFUL_PAYMENT_VALIDATION_FAILED");
   }
@@ -338,6 +344,7 @@ async function handleSuccessfulPayment(
     if (
       payment.status !== "PENDING" ||
       order.payment_status !== "UNPAID" ||
+      order.status !== "PENDING_PAYMENT" ||
       payment.payment_intent_id !== order.payment_intent_id ||
       tomanToRial(Number(order.total_amount)) !== paymentData.total_amount ||
       Number(payment.amount) !== Number(order.total_amount)
