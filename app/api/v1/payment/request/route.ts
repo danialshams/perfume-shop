@@ -2,29 +2,42 @@ import { NextRequest } from "next/server";
 import { successResponse, errorResponse } from "@/lib/response";
 import { db } from "@/lib/db";
 import { paymentRepository } from "@/server/repositories/payment.repository";
-import { paymentService } from "@/server/services/payment.service";
+import {
+  createBaleInvoicePayload,
+  createBaleStartLink,
+  getBalePaymentConfig,
+  tomanToRial,
+} from "@/server/services/bale-payment.service";
 import type { RowDataPacket } from "mysql2/promise";
 
 type OrderRow = RowDataPacket & {
   id: number;
   customer_id: number | null;
+  order_number: string;
   total_amount: number | string;
   payment_status: string | null;
   status: string | null;
+  payment_intent_id: string | null;
 };
 
 export async function POST(request: NextRequest) {
   try {
+    if (!getBalePaymentConfig()) {
+      return errorResponse("پرداخت بله هنوز در تنظیمات سرور فعال نشده است.", 503);
+    }
+
     const body = await request.json();
     const orderId = Number(body?.order_id);
+    const checkoutToken =
+      typeof body?.checkout_token === "string" ? body.checkout_token.trim() : "";
 
-    if (!orderId) {
-      return errorResponse("order_id is required", 400);
+    if (!Number.isSafeInteger(orderId) || orderId <= 0 || !/^[A-Za-z0-9_-]{32,128}$/.test(checkoutToken)) {
+      return errorResponse("اطلاعات درخواست پرداخت معتبر نیست.", 400);
     }
 
     const [orders] = await db.execute<OrderRow[]>(
       `
-      SELECT id, customer_id, total_amount, payment_status, status
+      SELECT id, customer_id, order_number, total_amount, payment_status, status, payment_intent_id
       FROM orders
       WHERE id = ?
       LIMIT 1
@@ -33,107 +46,93 @@ export async function POST(request: NextRequest) {
     );
 
     const order = orders[0];
-
     if (!order) {
-      return errorResponse("سفارش پیدا نشد", 404);
+      return errorResponse("سفارش پیدا نشد.", 404);
     }
 
-    if (order.payment_status === "PAID") {
-      return errorResponse("این سفارش قبلاً پرداخت شده است", 400);
+    // The unguessable checkout token is a one-order capability. An order ID alone
+    // must never be enough to create a payment link.
+    if (!order.payment_intent_id || order.payment_intent_id !== checkoutToken) {
+      return errorResponse("اعتبار پرداخت این سفارش معتبر نیست. از صفحه تسویه‌حساب دوباره اقدام کنید.", 403);
     }
 
-    const existingPayment = await paymentRepository.findByOrderId(orderId);
-
-    if (existingPayment && existingPayment.status === "SUCCESS") {
-      return errorResponse("این سفارش قبلاً پرداخت موفق داشته است", 400);
+    if (order.payment_status === "PAID" || order.status === "PAID") {
+      return errorResponse("این سفارش قبلاً پرداخت شده است.", 409);
     }
 
-    const intent = await paymentService.createPaymentIntent({
-      orderId,
-      amount: Number(order.total_amount),
-      customerId: order.customer_id ?? null,
-    });
+    if (order.payment_status !== "UNPAID" || order.status !== "PENDING_PAYMENT") {
+      return errorResponse("وضعیت سفارش اجازه پرداخت نمی‌دهد.", 409);
+    }
 
-    if (existingPayment && existingPayment.status === "PENDING") {
-      await paymentRepository.updateStatus(existingPayment.id, {
+    const amountToman = Number(order.total_amount);
+    const amountRial = tomanToRial(amountToman);
+
+    let payment = await paymentRepository.findByOrderId(orderId);
+
+    if (
+      !payment ||
+      payment.provider !== "bale_wallet" ||
+      payment.status !== "PENDING" ||
+      !payment.authority
+    ) {
+      const payload = createBaleInvoicePayload();
+      await paymentRepository.create({
+        order_id: orderId,
+        provider: "bale_wallet",
+        authority: payload,
+        amount: amountToman,
         status: "PENDING",
-        authority: intent.authority,
-        transaction_id: null,
-        ref_id: null,
+        payment_intent_id: checkoutToken,
         payload: {
           order_id: orderId,
-          payment_intent_id: intent.paymentIntentId,
-        },
-        raw_response: {
-          order_id: orderId,
-          payment_intent_id: intent.paymentIntentId,
-          authority: intent.authority,
+          checkout_token: checkoutToken,
+          currency: "IRR",
+          total_amount: amountRial,
         },
       });
-
-      await db.execute(
-        `
-        UPDATE orders
-        SET payment_intent_id = ?, updated_at = NOW()
-        WHERE id = ?
-        `,
-        [intent.paymentIntentId, orderId],
-      );
-
-      return successResponse(
-        {
-          order_id: orderId,
-          authority: intent.authority,
-          payment_intent_id: intent.paymentIntentId,
-          payment_url: intent.paymentUrl,
-        },
-        "Payment request created",
-        200,
-      );
+      payment = await paymentRepository.findByOrderId(orderId);
     }
 
-    await paymentRepository.create({
-      order_id: orderId,
-      provider: intent.provider,
-      authority: intent.authority,
-      amount: Number(order.total_amount),
-      status: "PENDING",
-      payment_intent_id: intent.paymentIntentId,
-      payload: {
-        order_id: orderId,
-        payment_intent_id: intent.paymentIntentId,
-      },
-      raw_response: {
-        order_id: orderId,
-        payment_intent_id: intent.paymentIntentId,
-        authority: intent.authority,
-      },
-    });
+    if (
+      !payment ||
+      payment.provider !== "bale_wallet" ||
+      payment.status !== "PENDING" ||
+      !payment.authority
+    ) {
+      throw new Error("BALE_PAYMENT_RECORD_CREATION_FAILED");
+    }
 
-    await db.execute(
-      `
-      UPDATE orders
-      SET payment_intent_id = ?, updated_at = NOW()
-      WHERE id = ?
-      `,
-      [intent.paymentIntentId, orderId],
+    const botConfig = getBalePaymentConfig();
+    if (!botConfig) {
+      return errorResponse("تنظیمات پرداخت بله ناقص است.", 503);
+    }
+
+    const paymentUrl = createBaleStartLink(
+      botConfig.botUsername,
+      String(payment.authority),
     );
 
     return successResponse(
       {
         order_id: orderId,
-        authority: intent.authority,
-        payment_intent_id: intent.paymentIntentId,
-        payment_url: intent.paymentUrl,
+        order_number: order.order_number,
+        provider: "bale_wallet",
+        amount_toman: amountToman,
+        amount_rial: amountRial,
+        payment_url: paymentUrl,
       },
-      "Payment request created",
-      201,
+      "لینک پرداخت کیف پول بله ساخته شد.",
+      200,
     );
   } catch (error) {
-    if (error instanceof Error && error.message === "PAYMENT_GATEWAY_NOT_CONFIGURED") {
-      return errorResponse("درگاه پرداخت واقعی هنوز پیکربندی نشده است. ثبت پرداخت موقتاً غیرفعال است.", 503);
+    console.error("Bale payment request failed:", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+
+    if (error instanceof Error && error.message === "INVALID_PAYMENT_AMOUNT") {
+      return errorResponse("مبلغ سفارش برای پرداخت معتبر نیست.", 400);
     }
-    console.error("Payment request failed:", error);
-    return errorResponse("امکان ایجاد درخواست پرداخت وجود ندارد. لطفاً بعداً تلاش کنید.", 500);
+
+    return errorResponse("امکان ایجاد فاکتور پرداخت بله وجود ندارد. لطفاً دوباره تلاش کنید.", 500);
   }
 }
