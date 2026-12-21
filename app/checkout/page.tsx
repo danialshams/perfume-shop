@@ -636,6 +636,11 @@ function CheckoutPageContent() {
         throw new Error("شناسه سفارش معتبر از سرور دریافت نشد");
       }
 
+      const checkoutToken = checkoutData?.checkout_token;
+      if (typeof checkoutToken !== "string" || checkoutToken.length < 32) {
+        throw new Error("شناسه امن پرداخت از سرور دریافت نشد. لطفاً دوباره تلاش کنید.");
+      }
+
       showToast("سفارش ثبت شد؛ در حال انتقال به پرداخت بله...", "success");
 
       const paymentRes = await fetch("/api/v1/payment/request", {
@@ -647,7 +652,7 @@ function CheckoutPageContent() {
         },
         body: JSON.stringify({
           order_id: orderId,
-          checkout_token: checkoutData?.checkout_token,
+          checkout_token: checkoutToken,
         }),
       });
 
@@ -803,6 +808,9 @@ function CheckoutPageContent() {
             </h1>
             <p className="mt-2 text-[13px] font-light leading-7 tracking-[-0.01em] text-[#77716a]">
               اطلاعات گیرنده و آدرس ارسال را وارد کنید.
+            </p>
+            <p className="mt-1 text-[12px] font-light leading-7 text-[#8b847c]">
+              پرداخت فقط از طریق کیف پول بله انجام می‌شود؛ فاکتور سفارش در گفت‌وگوی بازوی فرتینی ارسال خواهد شد.
             </p>
           </div>
 
