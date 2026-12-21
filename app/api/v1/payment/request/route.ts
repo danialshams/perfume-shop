@@ -18,7 +18,13 @@ type OrderRow = RowDataPacket & {
   payment_status: string | null;
   status: string | null;
   payment_intent_id: string | null;
+  created_at: string | Date;
 };
+
+function isOrderExpired(createdAt: string | Date): boolean {
+  const timestamp = createdAt instanceof Date ? createdAt.getTime() : Date.parse(createdAt);
+  return !Number.isFinite(timestamp) || timestamp < Date.now() - 60 * 60 * 1000;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -37,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     const [orders] = await db.execute<OrderRow[]>(
       `
-      SELECT id, customer_id, order_number, total_amount, payment_status, status, payment_intent_id
+      SELECT id, customer_id, order_number, total_amount, payment_status, status, payment_intent_id, created_at
       FROM orders
       WHERE id = ?
       LIMIT 1
@@ -62,6 +68,10 @@ export async function POST(request: NextRequest) {
 
     if (order.payment_status !== "UNPAID" || order.status !== "PENDING_PAYMENT") {
       return errorResponse("وضعیت سفارش اجازه پرداخت نمی‌دهد.", 409);
+    }
+
+    if (isOrderExpired(order.created_at)) {
+      return errorResponse("مهلت پرداخت این سفارش به پایان رسیده است. لطفاً سفارش تازه‌ای ثبت کنید.", 409);
     }
 
     const amountToman = Number(order.total_amount);
