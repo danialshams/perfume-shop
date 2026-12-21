@@ -139,6 +139,11 @@ async function handleStartMessage(message: BaleMessage) {
     return;
   }
 
+  const amountRial = tomanToRial(Number(record.order.total_amount));
+  if (Number(record.payment.amount) !== Number(record.order.total_amount)) {
+    throw new Error("BALE_ORDER_AMOUNT_MISMATCH");
+  }
+
   const connection = await db.getConnection();
   try {
     await connection.beginTransaction();
@@ -171,12 +176,6 @@ async function handleStartMessage(message: BaleMessage) {
     throw error;
   } finally {
     connection.release();
-  }
-
-  const amountRial = tomanToRial(Number(record.order.total_amount));
-
-  if (Number(record.payment.amount) !== Number(record.order.total_amount)) {
-    throw new Error("BALE_ORDER_AMOUNT_MISMATCH");
   }
 
   try {
