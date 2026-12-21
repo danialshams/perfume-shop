@@ -12,7 +12,8 @@
     "db:fresh-bootstrap": "node scripts/bootstrap-fresh-mysql.mjs",
     "db:create-admin": "node scripts/create-initial-admin.mjs",
     "test:engagement": "node --test tests/engagement.test.mjs",
-    "bale:webhook:set": "node scripts/set-bale-webhook.mjs"
+    "bale:webhook:set": "node scripts/set-bale-webhook.mjs",
+    "test:bale": "node --experimental-strip-types --test tests/bale-payment.test.mjs"
   },
   "dependencies": {
     "@ant-design/icons": "^6.2.2",
