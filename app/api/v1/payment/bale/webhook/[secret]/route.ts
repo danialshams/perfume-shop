@@ -57,6 +57,7 @@ type OrderRow = RowDataPacket & {
   payment_status: string;
   status: string;
   created_at: string | Date;
+  is_expired: boolean | number;
 };
 
 function parsePaymentMetadata(value: unknown): Record<string, unknown> {
@@ -83,15 +84,6 @@ function isInvoiceSending(metadata: Record<string, unknown>): boolean {
   return Number.isFinite(timestamp) && timestamp > Date.now() - 2 * 60 * 1000;
 }
 
-function toTimestamp(value: string | Date): number {
-  return value instanceof Date ? value.getTime() : new Date(value).getTime();
-}
-
-function isOrderExpired(createdAt: string | Date): boolean {
-  const timestamp = toTimestamp(createdAt);
-  return !Number.isFinite(timestamp) || timestamp < Date.now() - 60 * 60 * 1000;
-}
-
 function matchesSecret(received: string, expected: string): boolean {
   const receivedBuffer = Buffer.from(received);
   const expectedBuffer = Buffer.from(expected);
@@ -107,7 +99,8 @@ async function findPaymentAndOrder(payload: string) {
 
   const [orders] = await db.execute<OrderRow[]>(
     `
-    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
+    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at,
+           (created_at < NOW() - INTERVAL '60 minutes') AS is_expired
     FROM orders
     WHERE id = ?
     LIMIT 1
@@ -137,7 +130,7 @@ async function handleStartMessage(message: BaleMessage) {
     record.payment.status !== "PENDING" ||
     record.order.payment_status !== "UNPAID" ||
     record.order.status !== "PENDING_PAYMENT" ||
-    isOrderExpired(record.order.created_at)
+    Boolean(record.order.is_expired)
   ) {
     await sendBaleMessage(
       message.chat.id,
@@ -494,7 +487,7 @@ type ExpiredOrderCandidate = RowDataPacket & { id: number };
 type PaymentExpiryRow = RowDataPacket & {
   id: number;
   status: string;
-  updated_at: string | Date;
+  is_recent_activity: boolean | number;
 };
 type OrderItemStockRow = RowDataPacket & {
   variant_id: number | null;
@@ -537,7 +530,8 @@ export async function GET(
 
         const [orders] = await connection.execute<OrderRow[]>(
           `
-          SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at
+          SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at,
+                 (created_at < NOW() - INTERVAL '60 minutes') AS is_expired
           FROM orders
           WHERE id = ?
           FOR UPDATE
@@ -550,7 +544,7 @@ export async function GET(
           !order ||
           order.status !== "PENDING_PAYMENT" ||
           order.payment_status !== "UNPAID" ||
-          !isOrderExpired(order.created_at)
+          !Boolean(order.is_expired)
         ) {
           await connection.commit();
           continue;
@@ -558,7 +552,8 @@ export async function GET(
 
         const [paymentRows] = await connection.execute<PaymentExpiryRow[]>(
           `
-          SELECT id, status, updated_at
+          SELECT id, status,
+                 (status = 'PENDING' AND updated_at > NOW() - INTERVAL '10 minutes') AS is_recent_activity
           FROM payments
           WHERE order_id = ? AND provider = 'bale_wallet'
           FOR UPDATE
@@ -566,11 +561,7 @@ export async function GET(
           [order.id],
         );
 
-        const hasRecentPaymentActivity = paymentRows.some((payment) => {
-          if (payment.status !== "PENDING") return false;
-          const updatedAt = toTimestamp(payment.updated_at);
-          return Number.isFinite(updatedAt) && updatedAt > Date.now() - 10 * 60 * 1000;
-        });
+        const hasRecentPaymentActivity = paymentRows.some((payment) => Boolean(payment.is_recent_activity));
 
         if (hasRecentPaymentActivity) {
           await connection.commit();
