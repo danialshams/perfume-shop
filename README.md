@@ -69,6 +69,15 @@ npm run bale:webhook:set
 /api/v1/payment/bale/webhook/<BALE_WEBHOOK_SECRET>
 ```
 
+
+### آزادسازی موجودی سفارش‌های پرداخت‌نشده
+
+برای جلوگیری از قفل‌ماندن موجودی کالا، سفارش پرداخت‌نشده پس از ۶۰ دقیقه منقضی می‌شود و موجودی آن آزاد خواهد شد. در cPanel یک Cron Job با اجرای هر ۵ دقیقه بسازید و این فرمان را ثبت کنید (بخش `<BALE_WEBHOOK_SECRET>` را با secret واقعی تنظیمات سرور جایگزین کنید):
+
+```bash
+*/5 * * * * curl --fail --silent --show-error "https://fertiniperfume.com/api/v1/payment/bale/webhook/<BALE_WEBHOOK_SECRET>" >/dev/null 2>&1
+```
+
 ### روند پرداخت مشتری
 
 1. مشتری در سایت سفارش را ثبت می‌کند و به پیوند شروع بازوی فرتینی در بله هدایت می‌شود.
