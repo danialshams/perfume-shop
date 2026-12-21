@@ -95,6 +95,33 @@ export async function callBaleApi<T>(
   return result.result as T;
 }
 
+export function buildBaleInvoiceRequest(input: {
+  chatId: number | string;
+  orderNumber: string;
+  amountRial: number;
+  payload: string;
+  providerToken: string;
+}) {
+  if (!Number.isSafeInteger(input.amountRial) || input.amountRial <= 0) {
+    throw new Error("INVALID_PAYMENT_AMOUNT");
+  }
+
+  return {
+    chat_id: input.chatId,
+    title: "پرداخت سفارش فرتینی",
+    description: `پرداخت سفارش ${input.orderNumber} در فروشگاه فرتینی`.slice(0, 255),
+    payload: input.payload,
+    provider_token: input.providerToken,
+    currency: "IRR",
+    prices: [
+      {
+        label: `سفارش ${input.orderNumber}`.slice(0, 64),
+        amount: input.amountRial,
+      },
+    ],
+  };
+}
+
 export async function sendBaleInvoice(input: {
   chatId: number | string;
   orderNumber: string;
@@ -104,19 +131,13 @@ export async function sendBaleInvoice(input: {
   const config = getBalePaymentConfig();
   if (!config) throw new Error("BALE_PAYMENT_NOT_CONFIGURED");
 
-  return callBaleApi("sendInvoice", {
-    chat_id: input.chatId,
-    title: "پرداخت سفارش فرتینی",
-    description: `پرداخت سفارش ${input.orderNumber} در فروشگاه فرتینی`.slice(0, 255),
-    payload: input.payload,
-    provider_token: config.walletProviderToken,
-    prices: [
-      {
-        label: `سفارش ${input.orderNumber}`.slice(0, 64),
-        amount: input.amountRial,
-      },
-    ],
-  });
+  return callBaleApi(
+    "sendInvoice",
+    buildBaleInvoiceRequest({
+      ...input,
+      providerToken: config.walletProviderToken,
+    }),
+  );
 }
 
 export async function answerBalePreCheckout(input: {
