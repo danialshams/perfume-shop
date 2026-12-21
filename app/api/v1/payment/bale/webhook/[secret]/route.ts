@@ -29,12 +29,14 @@ type BaleSuccessfulPayment = {
 
 type BaleMessage = {
   chat?: { id?: number | string; type?: string };
+  from?: { id?: number | string };
   text?: string;
   successful_payment?: BaleSuccessfulPayment;
 };
 
 type BalePreCheckoutQuery = {
   id?: string;
+  from?: { id?: number | string };
   currency?: string;
   total_amount?: number;
   invoice_payload?: string;
@@ -55,6 +57,22 @@ type OrderRow = RowDataPacket & {
   payment_status: string;
   status: string;
 };
+
+function parsePaymentMetadata(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
 
 function matchesSecret(received: string, expected: string): boolean {
   const receivedBuffer = Buffer.from(received);
@@ -108,18 +126,84 @@ async function handleStartMessage(message: BaleMessage) {
     return;
   }
 
+  const payerId = message.from?.id;
+  if (!payerId) return;
+
+  const metadata = parsePaymentMetadata(record.payment.payload);
+  if (metadata.bale_payer_id && String(metadata.bale_payer_id) !== String(payerId)) {
+    await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
+    return;
+  }
+  if (metadata.invoice_sent_at || metadata.invoice_sending) {
+    await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
+    return;
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [lockedPayments] = await connection.execute<RowDataPacket[]>(
+      "SELECT id, status, provider, payload FROM payments WHERE id = ? FOR UPDATE",
+      [record.payment.id],
+    );
+    const lockedPayment = lockedPayments[0];
+    const lockedMetadata = parsePaymentMetadata(lockedPayment?.payload);
+    if (!lockedPayment || lockedPayment.status !== "PENDING" || lockedPayment.provider !== "bale_wallet") {
+      throw new Error("BALE_PAYMENT_NOT_PENDING");
+    }
+    if (lockedMetadata.bale_payer_id && String(lockedMetadata.bale_payer_id) !== String(payerId)) {
+      await connection.rollback();
+      await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
+      return;
+    }
+    if (lockedMetadata.invoice_sent_at || lockedMetadata.invoice_sending) {
+      await connection.rollback();
+      await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
+      return;
+    }
+    await connection.execute(
+      "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
+      [JSON.stringify({ ...lockedMetadata, bale_payer_id: String(payerId), invoice_sending: true }), record.payment.id],
+    );
+    await connection.commit();
+  } catch (error) {
+    try { await connection.rollback(); } catch {}
+    throw error;
+  } finally {
+    connection.release();
+  }
+
   const amountRial = tomanToRial(Number(record.order.total_amount));
 
   if (Number(record.payment.amount) !== Number(record.order.total_amount)) {
     throw new Error("BALE_ORDER_AMOUNT_MISMATCH");
   }
 
-  await sendBaleInvoice({
-    chatId: message.chat.id,
-    orderNumber: record.order.order_number,
-    amountRial,
-    payload,
-  });
+  try {
+    const invoiceMessage = await sendBaleInvoice({
+      chatId: message.chat.id,
+      orderNumber: record.order.order_number,
+      amountRial,
+      payload,
+    });
+    const invoiceMetadata = {
+      ...metadata,
+      bale_payer_id: String(payerId),
+      invoice_sending: false,
+      invoice_sent_at: new Date().toISOString(),
+      invoice_message_id: (invoiceMessage as { message_id?: number } | undefined)?.message_id ?? null,
+    };
+    await db.execute(
+      "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
+      [JSON.stringify(invoiceMetadata), record.payment.id],
+    );
+  } catch (error) {
+    await db.execute(
+      "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
+      [JSON.stringify({ ...metadata, bale_payer_id: String(payerId), invoice_sending: false }), record.payment.id],
+    );
+    throw error;
+  }
 }
 
 async function handlePreCheckout(query: BalePreCheckoutQuery) {
@@ -131,8 +215,12 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
     ? tomanToRial(Number(record.order.total_amount))
     : null;
 
+  const metadata = record ? parsePaymentMetadata(record.payment.payload) : {};
   const valid = Boolean(
     record &&
+      query.from?.id &&
+      metadata.bale_payer_id &&
+      String(metadata.bale_payer_id) === String(query.from.id) &&
       record.payment.status === "PENDING" &&
       record.order.payment_status !== "PAID" &&
       record.payment.payment_intent_id === record.order.payment_intent_id &&
@@ -152,6 +240,7 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
 async function handleSuccessfulPayment(
   paymentData: BaleSuccessfulPayment,
   chatId?: number | string,
+  payerId?: number | string,
 ) {
   const payload = paymentData.invoice_payload || "";
   const record = payload ? await findPaymentAndOrder(payload) : null;
@@ -160,8 +249,12 @@ async function handleSuccessfulPayment(
     throw new Error("BALE_PAYMENT_RECORD_NOT_FOUND");
   }
 
+  const paymentMetadata = parsePaymentMetadata(record.payment.payload);
   const expectedAmount = tomanToRial(Number(record.order.total_amount));
   if (
+    !payerId ||
+    !paymentMetadata.bale_payer_id ||
+    String(paymentMetadata.bale_payer_id) !== String(payerId) ||
     paymentData.currency !== "IRR" ||
     paymentData.total_amount !== expectedAmount ||
     Number(record.payment.amount) !== Number(record.order.total_amount) ||
@@ -335,6 +428,7 @@ export async function POST(
       await handleSuccessfulPayment(
         update.message.successful_payment,
         update.message.chat?.id,
+        update.message.from?.id ?? update.message.chat?.id,
       );
     } else if (update.message) {
       await handleStartMessage(update.message);
