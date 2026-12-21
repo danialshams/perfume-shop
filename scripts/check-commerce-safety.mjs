@@ -9,8 +9,10 @@ assert.match(payment, /process\.env\.NODE_ENV === "production"/);
 assert.match(payment, /async createPaymentIntent[\s\S]*?assertSandboxAllowed\(\)/);
 assert.match(payment, /async verifyPayment[\s\S]*?assertSandboxAllowed\(\)/);
 const request = read("app/api/v1/payment/request/route.ts");
-assert.match(request, /PAYMENT_GATEWAY_NOT_CONFIGURED/);
-assert.match(request, /503/);
+assert.match(request, /getBalePaymentConfig\(\)/);
+assert.match(request, /checkout_token/);
+assert.match(request, /is_expired/);
+assert.doesNotMatch(request, /WALLET-TEST-1111111111111111/);
 const cart = read("components/hooks/useCart.ts");
 assert.match(cart, /return cart !== null && cart\.items\.length === 0/);
 assert.match(cart, /throw err;/);
@@ -43,10 +45,12 @@ assert.doesNotMatch(apiClient, /"http:\/\/localhost:3000"/);
 assert.match(apiClient, /typeof window === "undefined"/);
 
 const checkoutRoute = read("app/api/v1/checkout/route.ts");
-assert.match(checkoutRoute, /process\.env\.NODE_ENV === "production"/);
-assert.match(checkoutRoute, /503/);
+assert.match(checkoutRoute, /isBalePaymentConfigured\(\)/);
+assert.match(checkoutRoute, /پرداخت بله هنوز در تنظیمات سرور فعال نشده است/);
 const checkoutPage = read("app/checkout/page.tsx");
-assert.match(checkoutPage, /!checkoutAvailable/);
+assert.doesNotMatch(checkoutPage, /checkoutAvailable/);
+assert.match(checkoutPage, /checkout_token/);
+assert.match(checkoutPage, /ثبت سفارش و پرداخت با بله/);
 
 const publicCatalog = read("app/api/v1/products/route.ts");
 const detail = read("app/api/v1/products/[id]/route.ts");
