@@ -75,6 +75,14 @@ function parsePaymentMetadata(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function isInvoiceSending(metadata: Record<string, unknown>): boolean {
+  if (!metadata.invoice_sending) return false;
+  const startedAt = metadata.invoice_sending_at;
+  if (typeof startedAt !== "string") return false;
+  const timestamp = Date.parse(startedAt);
+  return Number.isFinite(timestamp) && timestamp > Date.now() - 2 * 60 * 1000;
+}
+
 function toTimestamp(value: string | Date): number {
   return value instanceof Date ? value.getTime() : new Date(value).getTime();
 }
@@ -145,7 +153,7 @@ async function handleStartMessage(message: BaleMessage) {
     await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
     return;
   }
-  if (metadata.invoice_sent_at || metadata.invoice_sending) {
+  if (metadata.invoice_sent_at || isInvoiceSending(metadata)) {
     await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
     return;
   }
@@ -172,14 +180,14 @@ async function handleStartMessage(message: BaleMessage) {
       await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
       return;
     }
-    if (lockedMetadata.invoice_sent_at || lockedMetadata.invoice_sending) {
+    if (lockedMetadata.invoice_sent_at || isInvoiceSending(lockedMetadata)) {
       await connection.rollback();
       await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
       return;
     }
     await connection.execute(
       "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
-      [JSON.stringify({ ...lockedMetadata, bale_payer_id: String(payerId), invoice_sending: true }), record.payment.id],
+      [JSON.stringify({ ...lockedMetadata, bale_payer_id: String(payerId), invoice_sending: true, invoice_sending_at: new Date().toISOString() }), record.payment.id],
     );
     await connection.commit();
   } catch (error) {
@@ -200,6 +208,7 @@ async function handleStartMessage(message: BaleMessage) {
       ...metadata,
       bale_payer_id: String(payerId),
       invoice_sending: false,
+      invoice_sending_at: null,
       invoice_sent_at: new Date().toISOString(),
       invoice_message_id: (invoiceMessage as { message_id?: number } | undefined)?.message_id ?? null,
     };
@@ -210,7 +219,7 @@ async function handleStartMessage(message: BaleMessage) {
   } catch (error) {
     await db.execute(
       "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
-      [JSON.stringify({ ...metadata, bale_payer_id: String(payerId), invoice_sending: false }), record.payment.id],
+      [JSON.stringify({ ...metadata, bale_payer_id: String(payerId), invoice_sending: false, invoice_sending_at: null }), record.payment.id],
     );
     throw error;
   }
