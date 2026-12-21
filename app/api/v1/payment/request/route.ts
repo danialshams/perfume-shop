@@ -77,7 +77,9 @@ export async function POST(request: NextRequest) {
       payment &&
       payment.provider === "bale_wallet" &&
       payment.status === "PENDING" &&
-      payment.authority
+      payment.authority &&
+      payment.payment_intent_id === checkoutToken &&
+      Number(payment.amount) === amountToman
     ) {
       // Reuse the same invoice payload so a previously delivered invoice remains valid.
     } else {
