@@ -69,27 +69,64 @@ export async function POST(request: NextRequest) {
 
     let payment = await paymentRepository.findByOrderId(orderId);
 
+    if (payment?.status === "SUCCESS") {
+      return errorResponse("این سفارش در حال ثبت نهایی پرداخت است؛ پرداخت دوباره انجام ندهید.", 409);
+    }
+
     if (
-      !payment ||
-      payment.provider !== "bale_wallet" ||
-      payment.status !== "PENDING" ||
-      !payment.authority
+      payment &&
+      payment.provider === "bale_wallet" &&
+      payment.status === "PENDING" &&
+      payment.authority
     ) {
+      // Reuse the same invoice payload so a previously delivered invoice remains valid.
+    } else {
       const payload = createBaleInvoicePayload();
-      await paymentRepository.create({
+      const paymentMetadata = JSON.stringify({
         order_id: orderId,
-        provider: "bale_wallet",
-        authority: payload,
-        amount: amountToman,
-        status: "PENDING",
-        payment_intent_id: checkoutToken,
-        payload: {
-          order_id: orderId,
-          checkout_token: checkoutToken,
-          currency: "IRR",
-          total_amount: amountRial,
-        },
+        checkout_token: checkoutToken,
+        currency: "IRR",
+        total_amount: amountRial,
       });
+
+      if (payment) {
+        // The database has a unique index on payments.payment_intent_id.
+        // Reuse the existing row instead of inserting a second row for this order.
+        await db.execute(
+          `
+          UPDATE payments
+          SET provider = 'bale_wallet',
+              authority = ?,
+              ref_id = NULL,
+              transaction_id = NULL,
+              payment_intent_id = ?,
+              amount = ?,
+              status = 'PENDING',
+              payload = ?,
+              raw_response = NULL,
+              paid_at = NULL,
+              updated_at = NOW()
+          WHERE id = ?
+          `,
+          [payload, checkoutToken, amountToman, paymentMetadata, payment.id],
+        );
+      } else {
+        await paymentRepository.create({
+          order_id: orderId,
+          provider: "bale_wallet",
+          authority: payload,
+          amount: amountToman,
+          status: "PENDING",
+          payment_intent_id: checkoutToken,
+          payload: {
+            order_id: orderId,
+            checkout_token: checkoutToken,
+            currency: "IRR",
+            total_amount: amountRial,
+          },
+        });
+      }
+
       payment = await paymentRepository.findByOrderId(orderId);
     }
 
