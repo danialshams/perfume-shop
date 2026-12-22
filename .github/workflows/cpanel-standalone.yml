@@ -16,6 +16,7 @@ on:
       - 'server/site-content.ts'
       - 'app/api/v1/admin/seo/**'
       - 'app/api/v1/products/**'
+      - 'server/repositories/checkout.repository.ts'
       - '.github/workflows/cpanel-standalone.yml'
       - 'server/storage/**'
       - 'app/api/v1/media/**'

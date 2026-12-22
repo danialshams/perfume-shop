@@ -237,7 +237,7 @@ export const checkoutRepository = {
         ON pv.product_id = p.id
 
       WHERE p.id = ?
-        AND (? IS NULL OR pv.id = ?)
+        AND (CAST(? AS BIGINT) IS NULL OR pv.id = ?)
 
         AND p.deleted_at IS NULL
         AND p.is_active = 1
@@ -248,7 +248,7 @@ export const checkoutRepository = {
         AND pv.status = 'ACTIVE'
 
       ORDER BY
-        CASE WHEN ? IS NOT NULL AND pv.id = ? THEN 0 ELSE 1 END,
+        CASE WHEN CAST(? AS BIGINT) IS NOT NULL AND pv.id = ? THEN 0 ELSE 1 END,
         pv.is_default DESC,
         pv.id ASC
 
