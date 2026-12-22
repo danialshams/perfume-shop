@@ -108,11 +108,11 @@ export default function CartClient() {
     if (!cart) return (
         <>
             <LuxuryNavbar />
-            <section className="ql-container flex min-h-[65svh] flex-col items-center justify-center gap-6 py-24 text-center">
+            <main id="main-content" className="ql-container flex min-h-[65svh] flex-col items-center justify-center gap-6 py-24 text-center">
                 <h1 className="text-2xl font-light text-[#302d29]">سبد خرید شما</h1>
                 <p className="max-w-md text-sm leading-8 text-[#82766a]">در این مرورگر هنوز محصولی به سبد اضافه نشده است. بررسی سبد آنلاینِ حساب کاربری در حال حاضر در دسترس نیست.</p>
                 <button type="button" onClick={() => void reload()} className="border border-[#302d29] px-8 py-4 text-sm text-[#302d29] transition-colors hover:bg-[#302d29] hover:text-white">بررسی مجدد سبد آنلاین</button>
-            </section>
+            </main>
             <CinematicFooter />
         </>
     );
