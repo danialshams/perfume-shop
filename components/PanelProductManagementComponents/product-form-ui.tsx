@@ -18,7 +18,7 @@ export function ProductFormFooter({busy,blocked,ready,saveLabel,onSave,onClose}:
  busy:boolean;blocked:boolean;ready:boolean;saveLabel:string;onSave:()=>void;onClose:()=>void;
 }){
  return <div className="fst-catalog-form-footer" dir="rtl">
-  <Button type="primary" loading={busy} disabled={blocked||!ready||busy} onClick={onSave}>{saveLabel}</Button>
+  <Button type="primary" loading={busy} disabled={blocked||busy} onClick={onSave}>{saveLabel}</Button>
   <Button disabled={blocked||busy} onClick={onClose}>انصراف</Button>
  </div>;
 }
