@@ -68,9 +68,7 @@ type CustomerProfileResponse = {
   };
 };
 
-// The existing backend only supports simulated payment. Real orders are disabled
-// until a verified gateway is implemented server-side.
-const checkoutAvailable = process.env.NODE_ENV !== "production";
+// The only production payment method is the verified Bale wallet invoice flow.
 
 const initialForm: FormData = {
   first_name: "",
@@ -565,7 +563,7 @@ function CheckoutPageContent() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (submitting || authStatus === "checking" || !checkoutAvailable) return;
+    if (submitting || authStatus === "checking") return;
 
     const isValid = validateForm();
 
@@ -638,7 +636,12 @@ function CheckoutPageContent() {
         throw new Error("شناسه سفارش معتبر از سرور دریافت نشد");
       }
 
-      showToast("سفارش ثبت شد؛ در حال انتقال به درگاه پرداخت...", "success");
+      const checkoutToken = checkoutData?.checkout_token;
+      if (typeof checkoutToken !== "string" || checkoutToken.length < 32) {
+        throw new Error("شناسه امن پرداخت از سرور دریافت نشد. لطفاً دوباره تلاش کنید.");
+      }
+
+      showToast("سفارش ثبت شد؛ در حال انتقال به پرداخت بله...", "success");
 
       const paymentRes = await fetch("/api/v1/payment/request", {
         method: "POST",
@@ -649,6 +652,7 @@ function CheckoutPageContent() {
         },
         body: JSON.stringify({
           order_id: orderId,
+          checkout_token: checkoutToken,
         }),
       });
 
@@ -805,14 +809,12 @@ function CheckoutPageContent() {
             <p className="mt-2 text-[13px] font-light leading-7 tracking-[-0.01em] text-[#77716a]">
               اطلاعات گیرنده و آدرس ارسال را وارد کنید.
             </p>
+            <p className="mt-1 text-[12px] font-light leading-7 text-[#8b847c]">
+              پرداخت فقط از طریق کیف پول بله انجام می‌شود؛ فاکتور سفارش در گفت‌وگوی بازوی فرتینی ارسال خواهد شد.
+            </p>
           </div>
 
           <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-            {!checkoutAvailable && (
-              <p role="status" className="mb-8 border border-[#c9b9a2] bg-[#f7f1e9] px-5 py-4 text-[13px] leading-8 text-[#645644]">
-                سفارش‌گیری آنلاین تا اتصال درگاه پرداخت واقعی غیرفعال است. محصولات را می‌توانید مشاهده و بررسی کنید.
-              </p>
-            )}
             <form onSubmit={handleSubmit} className={cardClass} noValidate>
               {errors.general && (
                 <div className="mb-5 rounded-md border border-[#8a2f32]/15 bg-[#8a2f32]/[0.025] px-4 py-3 text-right text-[12px] font-light leading-7 text-[#7a262a]">
@@ -1180,15 +1182,15 @@ function CheckoutPageContent() {
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <button
                   type="submit"
-                  disabled={!checkoutAvailable || submitting || authStatus === "checking"}
+                  disabled={submitting || authStatus === "checking"}
                   className={[
                     "inline-flex items-center justify-center rounded-md px-6 py-3 text-[12px] font-light tracking-[-0.01em] transition-all duration-300",
-                    !checkoutAvailable || submitting || authStatus === "checking"
+                    submitting || authStatus === "checking"
                       ? "cursor-not-allowed border border-black/[0.08] bg-white text-[#b1aaa1] shadow-none"
                       : "bg-[#46433d] text-white shadow-[0_10px_26px_rgba(70,67,61,0.16)] hover:bg-[#34312d] hover:shadow-[0_12px_30px_rgba(52,49,45,0.2)] active:scale-[0.99]",
                   ].join(" ")}
                 >
-                  {!checkoutAvailable ? "سفارش‌گیری فعلاً غیرفعال است" : submitting ? "در حال انتقال به درگاه..." : "ثبت سفارش"}
+                  {submitting ? "در حال انتقال به بله..." : "ثبت سفارش و پرداخت با بله"}
                 </button>
 
                 <button

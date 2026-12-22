@@ -6,6 +6,7 @@ import { successResponse, errorResponse } from "@/lib/response";
 import { checkoutSchema } from "@/server/validations/checkout.validation";
 import { checkoutService } from "@/server/services/checkout.service";
 import { requireCustomerAuth } from "@/server/middlewares/customer-auth";
+import { isBalePaymentConfigured } from "@/server/services/bale-payment.service";
 
 const CART_COOKIE_NAME = "cart_token";
 const DUPLICATE_MOBILE_MESSAGE = "این شماره همراه قبلاً ثبت شده است";
@@ -25,9 +26,8 @@ async function getOptionalCustomerSession(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  // Do not create an unpaid real order when the only provider is a simulator.
-  if ((process.env.NODE_ENV === "production" || process.env.VERCEL === "1")) {
-    return errorResponse("ثبت سفارش تا فعال‌شدن درگاه پرداخت واقعی غیرفعال است.", 503);
+  if (!isBalePaymentConfigured()) {
+    return errorResponse("پرداخت بله هنوز در تنظیمات سرور فعال نشده است.", 503);
   }
   try {
     const body: unknown = await request.json();
