@@ -166,7 +166,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Test PostgreSQL schema and storefront read-write operations
-        run: node scripts/test-postgres-ci.mjs
+        run: node --experimental-strip-types scripts/test-postgres-ci.mjs
       - name: Verify PostgreSQL release gate
         run: npm run db:verify
       - name: Build Next.js with the disposable PostgreSQL database
