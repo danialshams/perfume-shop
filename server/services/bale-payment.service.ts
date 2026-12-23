@@ -38,6 +38,26 @@ export function isBalePaymentConfigured(): boolean {
   return getBalePaymentConfig() !== null;
 }
 
+export type ParsedBaleStartCommand = {
+  isStartCommand: boolean;
+  payload: string | null;
+  payloadValid: boolean;
+};
+
+/** Parse Bale deep-link start commands without silently dropping bare /start. */
+export function parseBaleStartCommand(value: unknown): ParsedBaleStartCommand {
+  if (typeof value !== "string") {
+    return { isStartCommand: false, payload: null, payloadValid: false };
+  }
+  const match = value.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+(\S+))?\s*$/i);
+  if (!match) return { isStartCommand: false, payload: null, payloadValid: false };
+  const payload = match[1] ?? null;
+  return {
+    isStartCommand: true,
+    payload,
+    payloadValid: payload === null || /^[A-Za-z0-9_-]{16,128}$/.test(payload),
+  };
+}
 export function createBaleInvoicePayload(): string {
   return randomBytes(24).toString("base64url");
 }
