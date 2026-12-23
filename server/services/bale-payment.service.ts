@@ -102,12 +102,19 @@ export async function callBaleApi<T>(
     | null;
 
   if (!response.ok || !result?.ok) {
-    // Never include the request URL or provider token in logs or user-facing errors.
+    // Bale can echo the provider token in its error description. Redact both
+    // configured credentials and provider-token-shaped values before logging.
+    const safeDescription = (result?.description ?? "")
+      .replaceAll(config.botToken, "[REDACTED]")
+      .replaceAll(config.walletProviderToken, "[REDACTED]")
+      .replace(/(provider_token\\s+)[^\\s,]+/gi, "$1[REDACTED]")
+      .replace(/\\bWALLET-[A-Za-z0-9_-]+\\b/g, "[REDACTED_PROVIDER_TOKEN]");
+
     console.error("Bale API request failed", {
       method,
       status: response.status,
       errorCode: result?.error_code ?? null,
-      description: result?.description ?? null,
+      description: safeDescription || null,
     });
     throw new Error("BALE_API_REQUEST_FAILED");
   }
