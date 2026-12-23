@@ -7,9 +7,28 @@ import {
   createBaleStartLink,
   getBalePaymentConfig,
   isBalePaymentConfigured,
+  parseBaleStartCommand,
   tomanToRial,
 } from "../server/services/bale-payment.service.ts";
 
+test("parses the exact Bale /start deep-link payload received in production", () => {
+  const payload = "-_3PnsZ0hz89XrawXSV3dL-Yb42uffkQ";
+  assert.deepEqual(parseBaleStartCommand("/start " + payload), {
+    isStartCommand: true,
+    payload,
+    payloadValid: true,
+  });
+});
+
+test("recognizes bare, bot-addressed and invalid /start commands", () => {
+  assert.deepEqual(parseBaleStartCommand("/start"), {
+    isStartCommand: true, payload: null, payloadValid: true,
+  });
+  assert.deepEqual(parseBaleStartCommand("/start@Fertinibot payload_invalid!"), {
+    isStartCommand: true, payload: "payload_invalid!", payloadValid: false,
+  });
+  assert.equal(parseBaleStartCommand("hello").isStartCommand, false);
+});
 test("converts Toman to Rial using the Bale payment unit", () => {
   assert.equal(tomanToRial(125000), 1250000);
 });
