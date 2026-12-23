@@ -268,23 +268,33 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
     : null;
 
   const metadata = record ? parsePaymentMetadata(record.payment.payload) : {};
-  const valid = Boolean(
-    record &&
-      query.from?.id &&
-      metadata.bale_payer_id &&
-      String(metadata.bale_payer_id) === String(query.from.id) &&
-      record.payment.status === "PENDING" &&
-      record.order.payment_status === "UNPAID" &&
-      record.order.status === "PENDING_PAYMENT" &&
-      !Boolean(record.order.is_expired) &&
-      record.payment.payment_intent_id === record.order.payment_intent_id &&
-      query.currency === "IRR" &&
-      Number.isSafeInteger(query.total_amount) &&
-      query.total_amount === expectedAmount &&
-      Number(record.payment.amount) === Number(record.order.total_amount),
-  );
+  const checks = {
+    recordFound: Boolean(record),
+    senderPresent: Boolean(query.from?.id),
+    payerMatches: Boolean(
+      record &&
+        query.from?.id &&
+        metadata.bale_payer_id &&
+        String(metadata.bale_payer_id) === String(query.from.id),
+    ),
+    paymentPending: record?.payment.status === "PENDING",
+    orderUnpaid: record?.order.payment_status === "UNPAID",
+    orderPending: record?.order.status === "PENDING_PAYMENT",
+    orderNotExpired: Boolean(record && !Boolean(record.order.is_expired)),
+    paymentIntentMatches: Boolean(
+      record && record.payment.payment_intent_id === record.order.payment_intent_id,
+    ),
+    currencyIsIRR: query.currency === "IRR",
+    amountIsInteger: Number.isSafeInteger(query.total_amount),
+    amountMatches: Number.isSafeInteger(query.total_amount) && query.total_amount === expectedAmount,
+    storedAmountsMatch: Boolean(
+      record && Number(record.payment.amount) === Number(record.order.total_amount),
+    ),
+  };
+  const valid = Object.values(checks).every(Boolean);
 
   let finalValid = valid;
+  let pendingPaymentUpdated: boolean | null = null;
   if (finalValid && record) {
     const nextMetadata = {
       ...metadata,
@@ -294,8 +304,21 @@ async function handlePreCheckout(query: BalePreCheckoutQuery) {
       "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ? AND status = 'PENDING'",
       [JSON.stringify(nextMetadata), record.payment.id],
     );
-    if (!updated.affectedRows) finalValid = false;
+    pendingPaymentUpdated = Boolean(updated.affectedRows);
+    if (!pendingPaymentUpdated) finalValid = false;
   }
+
+  // Log only validation flags and amounts; never log payer IDs or invoice payloads.
+  console.info("Bale pre-checkout validation", {
+    checks,
+    incomingCurrency: query.currency ?? null,
+    incomingAmount: Number.isSafeInteger(query.total_amount) ? query.total_amount : null,
+    expectedAmount,
+    orderAmountToman: record ? Number(record.order.total_amount) : null,
+    paymentAmountToman: record ? Number(record.payment.amount) : null,
+    pendingPaymentUpdated,
+    accepted: finalValid,
+  });
 
   await answerBalePreCheckout({
     queryId: query.id,
