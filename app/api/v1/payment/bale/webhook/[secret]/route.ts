@@ -8,6 +8,7 @@ import { paymentRepository } from "@/server/repositories/payment.repository";
 import {
   answerBalePreCheckout,
   getBalePaymentConfig,
+  parseBaleStartCommand,
   sendBaleInvoice,
   sendBaleMessage,
   tomanToRial,
@@ -115,14 +116,32 @@ async function findPaymentAndOrder(payload: string) {
 }
 
 async function handleStartMessage(message: BaleMessage) {
-  if (message.chat?.type !== "private" || !message.chat.id || !message.text) {
+  const chatId = message.chat?.id;
+  if (!chatId) return;
+
+  const chatType = message.chat?.type?.toLowerCase();
+  if (chatType && chatType !== "private") return;
+
+  const parsedStart = parseBaleStartCommand(message.text);
+  if (!parsedStart.isStartCommand) return;
+
+  if (!parsedStart.payload) {
+    await sendBaleMessage(
+      chatId,
+      "برای دریافت فاکتور، از صفحه تسویه‌حساب فرتینی روی «پرداخت با کیف پول بله» بزنید و از لینک اختصاصی همان سفارش وارد این گفتگو شوید. دستور /start بدون کد پرداخت، فاکتور سفارش ایجاد نمی‌کند.",
+    );
     return;
   }
 
-  const match = message.text.trim().match(/^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{16,128})$/);
-  if (!match) return;
+  if (!parsedStart.payloadValid) {
+    await sendBaleMessage(
+      chatId,
+      "کد لینک پرداخت معتبر نیست. لطفاً از صفحه تسویه‌حساب فرتینی یک لینک پرداخت تازه دریافت کنید.",
+    );
+    return;
+  }
 
-  const payload = match[1];
+  const payload = parsedStart.payload;
   const record = await findPaymentAndOrder(payload);
 
   if (
@@ -139,8 +158,7 @@ async function handleStartMessage(message: BaleMessage) {
     return;
   }
 
-  const payerId = message.from?.id;
-  if (!payerId) return;
+  const payerId = message.from?.id ?? chatId;
 
   const metadata = parsePaymentMetadata(record.payment.payload);
   if (metadata.bale_payer_id && String(metadata.bale_payer_id) !== String(payerId)) {
@@ -472,7 +490,17 @@ export async function POST(
         update.message.from?.id ?? update.message.chat?.id,
       );
     } else if (update.message) {
+      const parsedStart = parseBaleStartCommand(update.message.text);
       await handleStartMessage(update.message);
+      if (parsedStart.isStartCommand) {
+        console.info("Bale start command processed", {
+          updateId: update.update_id ?? null,
+          chatType: update.message.chat?.type ?? null,
+          payloadPresent: Boolean(parsedStart.payload),
+          payloadValid: parsedStart.payloadValid,
+          senderPresent: Boolean(update.message.from?.id),
+        });
+      }
     }
 
     return NextResponse.json({ ok: true });
