@@ -209,6 +209,7 @@ async function handleStartMessage(message: BaleMessage) {
     connection.release();
   }
 
+  let invoiceCreated = false;
   try {
     const invoiceMessage = await sendBaleInvoice({
       chatId: chatId,
@@ -216,6 +217,7 @@ async function handleStartMessage(message: BaleMessage) {
       amountRial,
       payload,
     });
+    invoiceCreated = true;
     const invoiceMetadata = {
       ...metadata,
       bale_payer_id: String(payerId),
@@ -229,10 +231,29 @@ async function handleStartMessage(message: BaleMessage) {
       [JSON.stringify(invoiceMetadata), record.payment.id],
     );
   } catch (error) {
-    await db.execute(
-      "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
-      [JSON.stringify({ ...metadata, bale_payer_id: String(payerId), invoice_sending: false, invoice_sending_at: null }), record.payment.id],
-    );
+    try {
+      await db.execute(
+        "UPDATE payments SET payload = ?, updated_at = NOW() WHERE id = ?",
+        [JSON.stringify({ ...metadata, bale_payer_id: String(payerId), invoice_sending: false, invoice_sending_at: null }), record.payment.id],
+      );
+    } catch {
+      console.error("Bale invoice state reset failed", {
+        paymentId: record.payment.id,
+      });
+    }
+
+    if (!invoiceCreated) {
+      try {
+        await sendBaleMessage(
+          chatId,
+          "در حال حاضر صدور فاکتور پرداخت انجام نشد و هیچ پرداختی ثبت نشده است. لطفاً از صفحه تسویه‌حساب فرتینی دوباره اقدام کنید یا با پشتیبانی فروشگاه تماس بگیرید.",
+        );
+      } catch {
+        console.error("Bale invoice failure notice could not be sent", {
+          paymentId: record.payment.id,
+        });
+      }
+    }
     throw error;
   }
 }
