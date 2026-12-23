@@ -152,7 +152,7 @@ async function handleStartMessage(message: BaleMessage) {
     Boolean(record.order.is_expired)
   ) {
     await sendBaleMessage(
-      message.chat.id,
+      chatId,
       "لینک پرداخت معتبر نیست یا این سفارش قبلاً پرداخت شده است. برای دریافت لینک تازه، از فروشگاه فرتینی اقدام کنید.",
     );
     return;
@@ -162,11 +162,11 @@ async function handleStartMessage(message: BaleMessage) {
 
   const metadata = parsePaymentMetadata(record.payment.payload);
   if (metadata.bale_payer_id && String(metadata.bale_payer_id) !== String(payerId)) {
-    await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
+    await sendBaleMessage(chatId, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
     return;
   }
   if (metadata.invoice_sent_at || isInvoiceSending(metadata)) {
-    await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
+    await sendBaleMessage(chatId, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
     return;
   }
 
@@ -189,12 +189,12 @@ async function handleStartMessage(message: BaleMessage) {
     }
     if (lockedMetadata.bale_payer_id && String(lockedMetadata.bale_payer_id) !== String(payerId)) {
       await connection.rollback();
-      await sendBaleMessage(message.chat.id, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
+      await sendBaleMessage(chatId, "این لینک پرداخت قبلاً به حساب دیگری متصل شده است.");
       return;
     }
     if (lockedMetadata.invoice_sent_at || isInvoiceSending(lockedMetadata)) {
       await connection.rollback();
-      await sendBaleMessage(message.chat.id, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
+      await sendBaleMessage(chatId, "فاکتور این سفارش قبلاً برای شما ارسال شده است. همان فاکتور را در همین گفت‌وگو باز کنید.");
       return;
     }
     await connection.execute(
@@ -211,7 +211,7 @@ async function handleStartMessage(message: BaleMessage) {
 
   try {
     const invoiceMessage = await sendBaleInvoice({
-      chatId: message.chat.id,
+      chatId: chatId,
       orderNumber: record.order.order_number,
       amountRial,
       payload,
