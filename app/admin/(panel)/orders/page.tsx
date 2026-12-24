@@ -117,7 +117,7 @@ type ApiDetailsResponse = {
   data: OrderDetails;
 };
 
-const PAYMENT_STATUS_OPTIONS = ["PAID", "UNPAID", "FAILED", "REFUNDED"];
+const PAYMENT_STATUS_OPTIONS = ["PAID", "FAILED"];
 const SHIPPING_STATUS_OPTIONS = ["SHIPPED", "NOT_SHIPPED"];
 
 /* ---------- formatters ---------- */
