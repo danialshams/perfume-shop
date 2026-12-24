@@ -71,7 +71,6 @@ export async function GET(request: NextRequest) {
     const orderInfo = orderRows[0];
 
     if (verification.success) {
-      const paidAt = new Date().toISOString().slice(0, 19).replace("T", " ");
       const rawResponse = JSON.stringify(verification.raw ?? {});
       const connection = await db.getConnection();
 
@@ -97,7 +96,7 @@ export async function GET(request: NextRequest) {
               transaction_id = ?,
               payload = ?,
               raw_response = ?,
-              paid_at = ?,
+              paid_at = NOW(),
               updated_at = NOW()
           WHERE id = ?
           `,
@@ -107,7 +106,6 @@ export async function GET(request: NextRequest) {
             verification.transactionId ?? null,
             rawResponse,
             rawResponse,
-            paidAt,
             payment.id,
           ],
         );
