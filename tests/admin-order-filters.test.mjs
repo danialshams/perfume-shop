@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { buildAdminOrderWhere, adminOrderPaymentJoin } from "../server/repositories/admin-order-query.ts";
 import { compilePgQuery } from "../lib/db.ts";
 
+test("admin orders only include successful and failed payment outcomes", () => {
+  const { whereClause, values } = buildAdminOrderWhere({});
+  assert.match(whereClause, /o\.payment_status IN \('PAID', 'FAILED'\)/);
+  assert.deepEqual(values, []);
+});
+
 test("searches all line items and filters by payment/shipping before pagination", () => {
   const { whereClause, values } = buildAdminOrderWhere({search:"Amber_200%", payment_status:"PAID", shipping_status:"SHIPPED"});
   assert.match(whereClause, /EXISTS \(SELECT 1 FROM order_items matching_item WHERE matching_item\.order_id = o\.id/);
