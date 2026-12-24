@@ -24,6 +24,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
+      - name: Test admin order visibility filters
+        run: node --experimental-strip-types --test tests/admin-order-filters.test.mjs
       - name: Test Bale payment helpers
         run: npm run test:bale
       - name: Run existing engagement tests

@@ -117,7 +117,7 @@ type ApiDetailsResponse = {
   data: OrderDetails;
 };
 
-const PAYMENT_STATUS_OPTIONS = ["PAID", "UNPAID", "FAILED", "REFUNDED"];
+const PAYMENT_STATUS_OPTIONS = ["PAID", "FAILED"];
 const SHIPPING_STATUS_OPTIONS = ["SHIPPED", "NOT_SHIPPED"];
 
 /* ---------- formatters ---------- */
@@ -135,6 +135,7 @@ function formatDate(value: string | null | undefined) {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Asia/Tehran",
   });
 }
 
@@ -981,10 +982,7 @@ function AdminOrdersPageContent() {
                   />
                 </div>
                 <p className="mt-1 truncate text-[11px] text-zinc-400">
-                  ثبت: {formatDate(selectedOrder.created_at)} · پرداخت:{" "}
-                  {formatDate(
-                    selectedOrder.payment_paid_at || selectedOrder.paid_at
-                  )}
+                  {formatDate(selectedOrder.paid_at || selectedOrder.payment_paid_at)}
                 </p>
               </div>
 

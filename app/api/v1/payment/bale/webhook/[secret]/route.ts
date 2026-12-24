@@ -410,7 +410,6 @@ async function handleSuccessfulPayment(
       throw new Error("BALE_PAYMENT_STATE_MISMATCH");
     }
 
-    const paidAt = new Date().toISOString().slice(0, 19).replace("T", " ");
     const paymentPayload = JSON.stringify({
       ...paymentMetadata,
       source: "bale_webhook",
@@ -427,7 +426,7 @@ async function handleSuccessfulPayment(
           transaction_id = ?,
           payload = ?,
           raw_response = ?,
-          paid_at = ?,
+          paid_at = NOW(),
           updated_at = NOW()
       WHERE id = ?
       `,
@@ -436,7 +435,6 @@ async function handleSuccessfulPayment(
         paymentData.telegram_payment_charge_id,
         paymentPayload,
         paymentPayload,
-        paidAt,
         record.payment.id,
       ],
     );
@@ -679,8 +677,8 @@ export async function GET(
 
         await adminNotificationRepository.create(
           {
-            type: "payment_expired",
-            title: "سفارش پرداخت‌نشده لغو شد",
+            type: "payment_failed",
+            title: "پرداخت سفارش ناموفق بود",
             message: "مهلت پرداخت سفارش " + order.order_number +
               " به پایان رسید و موجودی کالاها آزاد شد.",
             entity_type: "order",

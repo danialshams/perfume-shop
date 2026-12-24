@@ -495,6 +495,16 @@ export const orderService = {
           connection,
         );
 
+        // Keep order and payment timestamps identical within this transaction.
+        await connection.execute(
+          "UPDATE payments SET paid_at = NOW(), updated_at = NOW() WHERE id = ?",
+          [payment.id],
+        );
+        await connection.execute(
+          "UPDATE orders SET paid_at = NOW(), updated_at = NOW() WHERE id = ?",
+          [params.orderId],
+        );
+
         if (order.customer_id) {
           const cart = await findActiveCartByCustomerId(
             Number(order.customer_id),
@@ -547,6 +557,20 @@ export const orderService = {
           },
           connection,
         );
+
+        const existingFailureNotification = await adminNotificationRepository.findByTypeAndEntity(
+          { type: "payment_failed", entityType: "order", entityId: params.orderId },
+          connection,
+        );
+        if (!existingFailureNotification) {
+          await adminNotificationRepository.create({
+            type: "payment_failed",
+            title: "پرداخت سفارش ناموفق بود",
+            message: "پرداخت سفارش #" + params.orderId + " ناموفق بود.",
+            entity_type: "order",
+            entity_id: params.orderId,
+          }, connection);
+        }
       }
 
       await connection.commit();
