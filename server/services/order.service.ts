@@ -547,6 +547,20 @@ export const orderService = {
           },
           connection,
         );
+
+        const existingFailureNotification = await adminNotificationRepository.findByTypeAndEntity(
+          { type: "payment_failed", entityType: "order", entityId: params.orderId },
+          connection,
+        );
+        if (!existingFailureNotification) {
+          await adminNotificationRepository.create({
+            type: "payment_failed",
+            title: "پرداخت سفارش ناموفق بود",
+            message: "پرداخت سفارش #" + params.orderId + " ناموفق بود.",
+            entity_type: "order",
+            entity_id: params.orderId,
+          }, connection);
+        }
       }
 
       await connection.commit();
