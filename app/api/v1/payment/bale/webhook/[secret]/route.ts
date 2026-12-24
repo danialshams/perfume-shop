@@ -56,6 +56,7 @@ type OrderRow = RowDataPacket & {
   customer_name: string | null;
   total_amount: number | string;
   payment_status: string;
+  payment_intent_id: string | null;
   status: string;
   created_at: string | Date;
   is_expired: boolean | number;
@@ -100,7 +101,7 @@ async function findPaymentAndOrder(payload: string) {
 
   const [orders] = await db.execute<OrderRow[]>(
     `
-    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at,
+    SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, payment_intent_id, status, created_at,
            (created_at < NOW() - INTERVAL '60 minutes') AS is_expired
     FROM orders
     WHERE id = ?
@@ -371,7 +372,7 @@ async function handleSuccessfulPayment(
 
     const [lockedOrders] = await connection.execute<OrderRow[]>(
       `
-      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, status, created_at,
+      SELECT id, cart_id, order_number, customer_name, total_amount, payment_status, payment_intent_id, status, created_at,
              (created_at < NOW() - INTERVAL '60 minutes') AS is_expired
       FROM orders
       WHERE id = ?
