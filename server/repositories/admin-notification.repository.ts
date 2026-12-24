@@ -203,7 +203,7 @@ export const adminNotificationRepository = {
           is_read,
           created_at
         FROM admin_notifications
-        
+        WHERE type <> 'order_created'
         ORDER BY id DESC
         LIMIT ?
         `,
@@ -242,7 +242,8 @@ export const adminNotificationRepository = {
         `
         SELECT COUNT(*) AS unread_count
         FROM admin_notifications
-        WHERE is_read = 0 
+        WHERE is_read = 0
+          AND type <> 'order_created'
         `,
       );
 
