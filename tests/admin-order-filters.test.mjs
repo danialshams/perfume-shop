@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { buildAdminOrderWhere, adminOrderPaymentJoin } from "../server/repositories/admin-order-query.ts";
 import { compilePgQuery } from "../lib/db.ts";
+
+test("checkout never persists a notification for an unpaid order", () => {
+  const checkout = readFileSync(new URL("../server/services/checkout.service.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(checkout, /adminNotificationRepository\.create\s*\(/);
+  assert.doesNotMatch(checkout, /type\s*:\s*["']order_created["']/);
+});
 
 test("admin orders only include successful and failed payment outcomes", () => {
   const { whereClause, values } = buildAdminOrderWhere({});
