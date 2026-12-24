@@ -10,7 +10,8 @@ const latinDigits = (text: string) => text.replace(/[۰-۹٠-٩]/g, digit =>
 const searchPattern = (value: string) => "%" + value.replace(/[!%_]/g, char => "!" + char) + "%";
 
 export function buildAdminOrderWhere(filters: AdminOrderFilter) {
-  const conditions: string[] = [];
+  // The admin list only contains completed payment outcomes. Unpaid checkout attempts stay out of Orders.
+  const conditions: string[] = ["o.payment_status IN ('PAID', 'FAILED')"];
   const values: string[] = [];
   const search = filters.search?.trim();
   if (search) {
